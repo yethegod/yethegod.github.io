@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AdaDuet: Hierarchical Decoding Policies for Diffusion Language Models">
+  <meta property="og:title" content="AdaDuet: Hierarchical Decoding Policies for Diffusion Language Models"/>
+  <meta property="og:description" content="A lightweight hierarchical policy that jointly learns block size and unmasking for diffusion language models, with the best accuracy per forward pass on math and code benchmarks."/>
+  <meta property="og:url" content="https://yethegod.github.io/adaduet/"/>
+  <meta property="og:image" content="https://yethegod.github.io/adaduet/static/images/efficiency_bar.png"/>
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="keywords" content="diffusion language models, decoding, adaptive block size, unmasking policy, reinforcement learning, semi-Markov decision process">
+
+  <title>AdaDuet: Hierarchical Decoding Policies for Diffusion Language Models</title>
+  <link href="https://fonts.googleapis.com/css?family=Google+Sans|Noto+Sans|Castoro" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
+  <style>
+    body { font-family: 'Noto Sans', sans-serif; }
+    .publication-title, .publication-authors { font-family: 'Google Sans', sans-serif; }
+    .publication-authors a { color: hsl(204, 86%, 53%) !important; }
+    .publication-authors a:hover { text-decoration: underline; }
+    .author-block { display: inline-block; }
+    .link-block a { margin-top: 5px; margin-bottom: 5px; }
+    .affil-note { font-size: 0.95rem; color: #4a4a4a; }
+    .tldr { text-align: center; margin-top: 20px; font-size: 1.3rem; }
+
+    .figure-block { text-align: center; margin: 1.5rem 0 0.5rem; }
+    .figure-block img { max-width: 100%; height: auto; }
+    .figure-caption { font-size: 1rem; color: #4a4a4a; margin-top: 0.5rem; text-align: left; }
+    .two-figs { display: flex; gap: 1.5rem; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+    .two-figs > div { flex: 1 1 300px; max-width: 460px; }
+    .plot-grid { display: flex; gap: 1.5rem; align-items: stretch; }
+    .plot-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1.25rem; }
+    .plot-col img { width: 100%; height: auto; display: block; }
+    @media screen and (max-width: 768px) { .plot-grid { flex-direction: column; } }
+    .plot-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.6rem; margin: 1rem 0 0.25rem; font-size: 1rem; color: #363636; }
+    .plot-legend span { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+    .plot-legend svg { flex: none; }
+    .hero.is-light .figure-block img { background: #fff; border-radius: 6px; padding: 10px; }
+
+    .formula { text-align: center; font-size: 1.3rem; margin: 1.25rem 0; }
+    .results-table { font-size: 0.95rem; margin: 0 auto; }
+    .results-table th, .results-table td { text-align: right; white-space: nowrap; vertical-align: middle; }
+    .results-table th:first-child, .results-table td:first-child { text-align: left; }
+    .results-table thead th { text-align: center; }
+    .results-table thead tr:first-child th:first-child { text-align: left; }
+    .results-table .ours td { background: #eaf2fd; }
+    .results-table .sep { border-left: 1px solid #dbdbdb; }
+    .results-table.wide { font-size: 0.875rem; }
+    .results-table.wide th, .results-table.wide td { padding: 0.5em 0.45em; }
+    .table-caption { font-size: 1rem; color: #4a4a4a; margin-top: 0.5rem; text-align: left; }
+    pre code { white-space: pre; }
+    @media screen and (max-width: 768px) { .content.has-text-justified { text-align: left !important; } }
+  </style>
+</head>
+<body>
+
+<section class="hero">
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <div class="columns is-centered">
+        <div class="column has-text-centered">
+          <h1 class="title is-2 publication-title">AdaDuet: Hierarchical Decoding Policies for Diffusion Language Models</h1>
+
+          <div class="is-size-5 publication-authors">
+            <span class="author-block"><a href="https://yethegod.github.io" target="_blank">Zhaoting Sun</a>,</span>
+            <span class="author-block"><a href="https://oscaryau525.github.io/" target="_blank">Chung-Yiu Yau</a>,</span>
+            <span class="author-block">Jiangweizhi Peng,</span>
+            <span class="author-block"><a href="https://people.ece.umn.edu/~mhong/mingyi.html" target="_blank">Mingyi Hong</a></span>
+          </div>
+
+          <div class="is-size-5 publication-authors">
+            <span class="author-block">University of Minnesota</span>
+          </div>
+
+          <div class="column has-text-centered">
+            <!-- TODO: once the paper is listed, replace this button with
+                 <a href="https://arxiv.org/abs/XXXX.XXXXX" target="_blank" class="external-link button is-normal is-rounded is-dark"> ... <span>arXiv</span></a> -->
+            <span class="link-block">
+              <a class="external-link button is-normal is-rounded is-dark" disabled title="Coming soon">
+                <span class="icon"><i class="ai ai-arxiv"></i></span>
+                <span>arXiv (coming soon)</span>
+              </a>
+            </span>
+            <!-- TODO: same for the code link -->
+            <span class="link-block">
+              <a class="external-link button is-normal is-rounded is-dark" disabled title="Coming soon">
+                <span class="icon"><i class="fab fa-github"></i></span>
+                <span>Code (coming soon)</span>
+              </a>
+            </span>
+
+            <p class="tldr">
+              <strong>TL;DR:</strong> AdaDuet learns <em>how large each block is</em> and <em>which tokens to commit</em> jointly,
+              with a 0.33M-parameter RL policy on top of a frozen diffusion LLM. It delivers the best accuracy per forward pass
+              on math and code benchmarks, with 23&ndash;41% fewer forward passes than Fast-dLLM and AdaBlock.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Teaser figure -->
+<section class="section" style="padding-top: 0;">
+  <div class="container is-max-desktop">
+    <div class="figure-block" style="max-width: 760px; margin-left: auto; margin-right: auto;">
+      <img src="static/images/efficiency_bar.png" alt="Accuracy per NFE of Fast-dLLM, AdaBlock, CadLLM and AdaDuet on GSM8K, MATH500, HumanEval and MBPP">
+      <p class="figure-caption">
+        <b>Figure 1.</b> Decoding efficiency on four benchmarks, measured as accuracy (%) divided by the mean number of
+        function evaluations (NFE). Higher is better. All methods decode LLaDA-8B-Instruct with a generation length of
+        <i>L</i>&nbsp;=&nbsp;256 and no KV cache.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- Our contributions -->
+<section class="section hero is-light">
+  <div class="container is-max-desktop">
+    <div class="columns is-centered">
+      <div class="content is-medium">
+        <h2 class="title">Our contributions</h2>
+        <ul>
+          <li>We formulate block-wise decoding of diffusion language models (dLLMs) as a semi-Markov decision process,
+            in which block sizes are options and unmasking decisions are primitive actions.</li>
+          <li>We introduce AdaDuet, a hierarchical policy that jointly learns block-size selection and block-conditioned
+            unmasking with reinforcement learning. The dLLM stays frozen, and the policy adds <strong>0.33M</strong> parameters
+            and no extra dLLM forward passes.</li>
+          <li>On GSM8K, MATH500, HumanEval and MBPP, AdaDuet achieves the highest accuracy per NFE among Fast-dLLM, AdaBlock
+            and CadLLM, improving it by <strong>7&ndash;20%</strong> over the strongest baseline and using
+            <strong>23&ndash;41%</strong> fewer NFEs than Fast-dLLM and AdaBlock.</li>
+          <li>We show that the learned policy allocates compute by context: it spends more forward passes on the tokens that
+            decide correctness and on harder questions.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- End our contributions -->
+
+
+<!-- Two coupled decisions -->
+<section class="section">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3">Two decisions, one decoding process</h2>
+    <div class="content is-medium has-text-justified">
+      <p>
+        dLLMs are decoded block by block, from left to right. Every decoder therefore makes two decisions:
+      </p>
+      <ul>
+        <li><b>Block size.</b> How many positions the next block covers, which sets the range available for parallel decoding.</li>
+        <li><b>Unmasking.</b> Which masked positions inside the block to commit after each forward pass.</li>
+      </ul>
+      <p>
+        The two are coupled. The block size constrains what can be unmasked, and the unmasking policy determines how fast
+        the block is filled and what context the next block sees. Existing decoders handle them separately: block sizes are
+        fixed or set by hand-designed rules, and learned unmasking policies assume a fixed block size.
+        AdaDuet learns both, from the same reward.
+      </p>
+    </div>
+    <div class="table-container" style="max-width: 720px; margin: 0 auto;">
+      <table class="table is-fullwidth results-table">
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th>Adaptive block size</th>
+            <th>Learned unmasking</th>
+            <th>Technique</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Fast-dLLM (Wu et al., 2026)</td><td class="has-text-centered">&#10007;</td><td class="has-text-centered">&#10007;</td><td class="has-text-centered">Heuristic</td></tr>
+          <tr><td>AdaBlock-dLLM (Lu et al., 2026)</td><td class="has-text-centered">&#10003;</td><td class="has-text-centered">&#10007;</td><td class="has-text-centered">Heuristic</td></tr>
+          <tr><td>CadLLM (Shen et al., 2026)</td><td class="has-text-centered">&#10003;</td><td class="has-text-centered">&#10007;</td><td class="has-text-centered">Heuristic</td></tr>
+          <tr><td>LUP (Jazbec et al., 2026)</td><td class="has-text-centered">&#10007;</td><td class="has-text-centered">&#10003;</td><td class="has-text-centered">RL</td></tr>
+          <tr class="ours"><td><b>AdaDuet (ours)</b></td><td class="has-text-centered"><b>&#10003;</b></td><td class="has-text-centered"><b>&#10003;</b></td><td class="has-text-centered"><b>RL</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Method -->
+<section class="section hero is-light">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3">How AdaDuet works</h2>
+    <div class="content is-medium has-text-justified">
+      <p>
+        AdaDuet is a single-layer Transformer with two heads that reads the token confidences of the frozen dLLM.
+        The two heads act on two time scales, which makes decoding a semi-Markov decision process:
+      </p>
+      <ul>
+        <li><b>Block head (the option).</b> At each block boundary, it picks the size of the next block from
+          {8, 16, 32, 48, 64, 96, 128}.</li>
+        <li><b>Unmask head (the primitive action).</b> At each forward pass, it scores the masked positions in the block and
+          commits a subset with dynamic Plackett&ndash;Luce sampling, in which a learned <code>STOP</code> item decides how many
+          positions to commit. An embedding of the selected block conditions this head.</li>
+        <li><b>One shared reward.</b> Both heads are trained with GRPO on a terminal reward that multiplies answer correctness
+          <i>C</i> by a discount on the number of forward passes <i>N</i>:</li>
+      </ul>
+      <p class="formula"><i>R</i> &nbsp;=&nbsp; <i>C</i> &middot; ((<i>L</i> &minus; <i>N</i> + 1)&thinsp;/&thinsp;<i>L</i>)<sup>&alpha;</sup></p>
+      <p>
+        The exponent &alpha; sets how strongly the policy favors speed, so one knob moves AdaDuet along the
+        accuracy&ndash;NFE frontier. Both heads reuse the output of the dLLM forward pass that decoding already runs,
+        and one policy trains in about 20 hours on four H100 GPUs.
+      </p>
+    </div>
+    <div class="figure-block">
+      <img src="static/images/arch.png" alt="AdaDuet policy architecture">
+      <p class="figure-caption">
+        <b>Figure 2.</b> AdaDuet policy architecture. Confidence scores from the frozen dLLM, mask indicators and decoding
+        progress feed a shared policy backbone. At block boundaries, the block head selects a size; an embedding of the selected
+        block then conditions the backbone for unmasking.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- Main results -->
+<section class="section">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3">More accuracy per forward pass</h2>
+    <div class="content is-medium has-text-justified">
+      <p>
+        We compare the &alpha;&nbsp;=&nbsp;1 policy with Fast-dLLM, AdaBlock and CadLLM on LLaDA-8B-Instruct:
+      </p>
+      <ul>
+        <li><b>Best accuracy per NFE on all four benchmarks:</b> 1.34 on GSM8K, 0.46 on MATH500, 0.58 on HumanEval and 0.79 on MBPP,
+          which is 7&ndash;20% above the strongest baseline.</li>
+        <li><b>Math: 23&ndash;31% fewer NFEs</b> than Fast-dLLM and AdaBlock. On MATH500, AdaDuet is the most accurate method (35.4%)
+          and the cheapest one (77.3 NFEs).</li>
+        <li><b>Code: 34&ndash;41% fewer NFEs</b> than Fast-dLLM and AdaBlock, and 5.5 points more accurate than CadLLM on HumanEval
+          at a similar cost.</li>
+      </ul>
+    </div>
+    <div class="table-container">
+      <table class="table is-fullwidth results-table wide">
+        <thead>
+          <tr>
+            <th></th>
+            <th colspan="3" class="sep">GSM8K</th>
+            <th colspan="3" class="sep">MATH500</th>
+            <th colspan="3" class="sep">HumanEval</th>
+            <th colspan="3" class="sep">MBPP</th>
+          </tr>
+          <tr>
+            <th style="text-align: left;">Method</th>
+            <th class="sep">Acc&nbsp;&uarr;</th><th>NFE&nbsp;&darr;</th><th>Acc/NFE&nbsp;&uarr;</th>
+            <th class="sep">Acc&nbsp;&uarr;</th><th>NFE&nbsp;&darr;</th><th>Acc/NFE&nbsp;&uarr;</th>
+            <th class="sep">Acc&nbsp;&uarr;</th><th>NFE&nbsp;&darr;</th><th>Acc/NFE&nbsp;&uarr;</th>
+            <th class="sep">Acc&nbsp;&uarr;</th><th>NFE&nbsp;&darr;</th><th>Acc/NFE&nbsp;&uarr;</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Fast-dLLM</td>
+            <td class="sep">79.5</td><td>81.5</td><td>0.97</td>
+            <td class="sep">33.8</td><td>100.4</td><td>0.34</td>
+            <td class="sep">43.9</td><td>115.7</td><td>0.38</td>
+            <td class="sep"><b>42.6</b></td><td>75.2</td><td>0.57</td>
+          </tr>
+          <tr>
+            <td>AdaBlock</td>
+            <td class="sep"><b>79.8</b></td><td>85.3</td><td>0.94</td>
+            <td class="sep">35.0</td><td>104.8</td><td>0.33</td>
+            <td class="sep"><b>44.5</b></td><td>120.5</td><td>0.37</td>
+            <td class="sep">42.0</td><td>75.4</td><td>0.56</td>
+          </tr>
+          <tr>
+            <td>CadLLM</td>
+            <td class="sep">78.6</td><td>63.2</td><td>1.24</td>
+            <td class="sep">34.4</td><td>80.0</td><td>0.43</td>
+            <td class="sep">36.0</td><td><b>69.7</b></td><td>0.52</td>
+            <td class="sep">37.6</td><td>57.0</td><td>0.66</td>
+          </tr>
+          <tr class="ours">
+            <td><b>AdaDuet</b> (&alpha;&nbsp;=&nbsp;1)</td>
+            <td class="sep">78.7</td><td><b>58.6</b></td><td><b>1.34</b></td>
+            <td class="sep"><b>35.4</b></td><td><b>77.3</b></td><td><b>0.46</b></td>
+            <td class="sep">41.5</td><td>71.5</td><td><b>0.58</b></td>
+            <td class="sep">39.4</td><td><b>49.9</b></td><td><b>0.79</b></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-caption">
+      <b>Table 1.</b> Accuracy (%), mean NFE per problem, and their ratio on LLaDA-8B-Instruct with <i>L</i>&nbsp;=&nbsp;256,
+      zero-shot prompts, greedy decoding and no KV cache. Baselines use their default configurations. Bold marks the best value in each column.
+    </p>
+
+    <div class="content is-medium has-text-justified" style="margin-top: 2rem;">
+      <p>
+        <b>Against tuned baselines.</b> We also sweep Fast-dLLM over all nine combinations of block size
+        <i>b</i> &isin; {16, 32, 64} and confidence threshold &gamma; &isin; {0.5, 0.7, 0.9}. On MATH500, HumanEval and MBPP,
+        no baseline configuration is both more accurate and cheaper than the &alpha;&nbsp;=&nbsp;1 policy, which places AdaDuet on the
+        accuracy&ndash;NFE Pareto front.
+      </p>
+      <p>
+        <b>Accuracy holds as the budget shrinks.</b> At about 60 NFEs on HumanEval, the &alpha;&nbsp;=&nbsp;3 policy reaches 40.9% where
+        Fast-dLLM reaches 26.8%. At about 42 NFEs on MBPP, it reaches 37.8% against 28.4%. At the other end, &alpha;&nbsp;=&nbsp;0.5
+        gives the highest GSM8K accuracy of all methods, 80.1%.
+      </p>
+    </div>
+    <div class="plot-grid">
+      <div class="plot-col">
+        <img src="static/images/gsm8k_main.png" alt="Accuracy against NFE on GSM8K">
+        <img src="static/images/humaneval_main.png" alt="Accuracy against NFE on HumanEval">
+      </div>
+      <div class="plot-col">
+        <img src="static/images/math500_main.png" alt="Accuracy against NFE on MATH500">
+        <img src="static/images/mbpp_main.png" alt="Accuracy against NFE on MBPP">
+      </div>
+    </div>
+    <div class="plot-legend">
+      <span><svg width="34" height="12" viewBox="0 0 34 12"><line x1="1" y1="6" x2="33" y2="6" stroke="#2a78d6" stroke-width="3.5" stroke-linecap="round"/><circle cx="17" cy="6" r="5" fill="#2a78d6"/></svg>AdaDuet (ours)</span>
+      <span><svg width="34" height="12" viewBox="0 0 34 12"><line x1="1" y1="6" x2="33" y2="6" stroke="#eb6834" stroke-width="2.5" stroke-linecap="round"/><circle cx="17" cy="6" r="4" fill="#eb6834"/></svg>Fast-dLLM</span>
+      <span><svg width="14" height="12" viewBox="0 0 14 12"><polygon points="7,0.5 13.5,11.5 0.5,11.5" fill="#1db07a"/></svg>AdaBlock</span>
+      <span><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="7,0.5 13.5,7 7,13.5 0.5,7" fill="#3d3d3a"/></svg>CadLLM</span>
+    </div>
+    <p class="figure-caption">
+      <b>Figure 3.</b> Accuracy against NFE on GSM8K, MATH500, HumanEval and MBPP. Blue: AdaDuet at &alpha; &isin; {0.5, 1, 3}.
+      Orange: Fast-dLLM at each block size <i>b</i>, with one point per confidence threshold.
+      Green and black: AdaBlock and CadLLM.
+    </p>
+  </div>
+</section>
+
+<!-- Ablations -->
+<section class="section hero is-light">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3">Where the gain comes from</h2>
+    <div class="content is-medium has-text-justified">
+      <p>
+        We replace one component of the &alpha;&nbsp;=&nbsp;1 policy at a time:
+      </p>
+      <ul>
+        <li><b>Learned vs. constant block sizes.</b> With the same unmask head, no constant block size is both more accurate and
+          cheaper than the learned block head on any benchmark. On HumanEval, the learned head matches the accuracy of
+          <i>b</i>&nbsp;=&nbsp;8 with 22% fewer NFEs. The right size also depends on the task: <i>b</i>&nbsp;=&nbsp;128 costs 17 points
+          of accuracy on GSM8K and at most 2.5 on code, so no single size serves both.</li>
+        <li><b>Learned vs. heuristic block sizes.</b> Swapping the block head for the AdaBlock delimiter rule increases NFEs by
+          10&ndash;30% on all four benchmarks, with no gain in accuracy on any of them.</li>
+        <li><b>Joint vs. separate training.</b> Training the two heads independently and combining them without block conditioning
+          lowers accuracy by 1.2&ndash;1.9 points on all four benchmarks.</li>
+        <li><b>Plackett&ndash;Luce vs. Bernoulli unmasking.</b> Plackett&ndash;Luce sampling commits at least one token per forward pass,
+          and the block head keeps a mixture of sizes throughout training. With independent Bernoulli unmasking, it collapses
+          to the largest block.</li>
+      </ul>
+    </div>
+    <div class="figure-block" style="max-width: 560px; margin-left: auto; margin-right: auto;">
+      <img src="static/images/bernoulli_vs_dpls.png" alt="Block-size allocation during training under Bernoulli and Plackett-Luce unmasking">
+      <p class="figure-caption"><b>Figure 4.</b> Fraction of answer positions assigned to blocks of each size during training,
+        under Bernoulli unmasking and under dynamic Plackett&ndash;Luce sampling (DPLS).</p>
+    </div>
+  </div>
+</section>
+
+<!-- Analysis -->
+<section class="section">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3">What does the policy learn?</h2>
+    <div class="content is-medium has-text-justified">
+      <p>
+        <b>The block head puts compute where correctness is decided.</b> A smaller block spends more forward passes per token.
+        On code, the policy uses small blocks inside the generated function, which the unit tests evaluate, and larger blocks
+        after it: 14 against 25 tokens on HumanEval, and 19 against 48 on MBPP. On math, it uses smaller blocks on harder
+        questions, and smaller blocks on MATH500 than on GSM8K.
+      </p>
+      <p>
+        <b>The unmask head learns a schedule that threshold rules set by hand.</b> It commits positions largely in the order of
+        dLLM confidence; what it learns is how many to commit at each forward pass. It commits aggressively early in the answer
+        and becomes stricter later, where it approaches the default Fast-dLLM threshold of 0.9.
+      </p>
+    </div>
+    <div class="two-figs">
+      <div class="figure-block" style="flex: 1.45 1 340px; max-width: 560px;">
+        <img src="static/images/code_block.png" alt="Block sizes selected on code">
+        <p class="figure-caption"><b>Figure 5.</b> Block sizes selected on code. (a) Mean block size of the code policy by the starting
+          position of the block. (b) Mean block size inside and after the generated function, for the code policy and for the
+          math policy, which is never trained on code.</p>
+      </div>
+      <div class="figure-block" style="flex: 1 1 260px; max-width: 380px;">
+        <img src="static/images/unmask_commit.png" alt="Probability of committing a position as a function of dLLM confidence">
+        <p class="figure-caption"><b>Figure 6.</b> Probability that the unmask head commits a masked position as a function of its
+          dLLM confidence, for each quarter of the answer.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BibTeX -->
+<section class="section hero is-light" id="BibTeX">
+  <div class="container is-max-desktop content">
+    <h2 class="title">BibTeX</h2>
+    <!-- TODO: add the arXiv identifier once the paper is listed -->
+<pre style="background: #fff;"><code>@misc{sun2026adaduet,
+  title   = {AdaDuet: Hierarchical Decoding Policies for Diffusion Language Models},
+  author  = {Sun, Zhaoting and Yau, Chung-Yiu and Peng, Jiangweizhi and Hong, Mingyi},
+  year    = {2026}
+}</code></pre>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="columns is-centered">
+      <div class="column is-8">
+        <div class="content">
+          <p>
+            This page was built using the <a href="https://github.com/eliahuhorwitz/Academic-project-page-template" target="_blank">Academic Project Page Template</a>,
+            which was adopted from the <a href="https://nerfies.github.io" target="_blank">Nerfies</a> project page.
+            <br>This website is licensed under a <a rel="license" href="http://creativecommons.org/licenses/by-sa/4.0/" target="_blank">Creative Commons Attribution-ShareAlike 4.0 International License</a>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

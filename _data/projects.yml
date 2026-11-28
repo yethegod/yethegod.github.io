@@ -7,6 +7,9 @@
   date: 2026
   image: adaduet.svg
   highlight: true
+  links:
+    - name: Project page
+      url: /adaduet/
   description: >
     Block-wise decoding of diffusion language models couples two decisions: how large each block is, and which
     positions to commit at each step. AdaDuet casts this as a semi-Markov decision process and trains a lightweight

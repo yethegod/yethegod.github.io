@@ -68,14 +68,14 @@ strong { font-weight: 700; }
 .intro-photo {
   flex: 0 0 37%;
   max-width: 260px;
-  aspect-ratio: 1;
+  aspect-ratio: 3 / 4;
   position: relative;
 }
 .intro-photo img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 50%;
+  border-radius: 12px;
 }
 .intro-photo .initials { display: none; }
 .intro-photo.no-photo img { display: none; }
@@ -85,7 +85,7 @@ strong { font-weight: 700; }
   justify-content: center;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: 12px;
   background: var(--rule);
   color: var(--muted);
   font-size: 56px;

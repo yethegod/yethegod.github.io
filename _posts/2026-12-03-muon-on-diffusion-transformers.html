@@ -17,15 +17,15 @@ tags: [optimization, diffusion]
 /* VOICE  work: a research blog post, calm and exact, written for optimizer people
    IDEA   a lab notebook turned into a long-form research article (MACRO-blog structure: breadcrumb, contents, numbered sections, figures, takeaways, sources)
    PICTURE a split ledger: function-space bars that match, weight-space bars that do not
-   COLOUR always light: white ground, ink, slate for AdamW, vermilion for Muon
+   COLOUR follows the system light/dark setting like the homepage: white or near-black ground, ink, slate for AdamW, vermilion for Muon
    TYPE   Instrument Sans for headings, figures and tables; Source Serif 4 for reading text
    LAYOUT one 700px reading column, figures widen to 960px; header with section links, sticky above 900px */
-:root{color-scheme:light;
+:root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#111213);--ink:light-dark(#141414,#ececea);--quiet:light-dark(#5d6168,#a3a7ad);
 --rule:light-dark(#e4e5e7,#2a2c2f);--soft:light-dark(#f4f5f6,#1a1c1e);--chip:light-dark(#eceef0,#23262a);
 --muon:light-dark(#d93a14,#ff6a45);--muon-soft:light-dark(#fdebe5,#3a1b13);
 --adam:light-dark(#646a73,#9ba1aa);--adam-lt:light-dark(#c4c8ce,#4a4f57);--grid:light-dark(#eceef0,#25282b);--axis:light-dark(#9aa0a8,#5a6068)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:light}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.66 "Source Serif 4",Georgia,serif;overflow-x:clip}

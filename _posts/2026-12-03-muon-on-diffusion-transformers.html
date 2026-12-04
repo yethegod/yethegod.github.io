@@ -1,0 +1,765 @@
+---
+layout: null
+title: "Does the implicit bias of Muon change how Diffusion Transformers learn?"
+description: "A case study on a small pixel-space DiT. Compared fairly, Muon and AdamW learn the same denoiser but store it in very different weights."
+tags: [optimization, diffusion]
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muon on Diffusion Transformers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE  work: a research blog post, calm and exact, written for optimizer people
+   IDEA   a lab notebook turned into a long-form research article (MACRO-blog structure: breadcrumb, contents, numbered sections, figures, takeaways, sources)
+   PICTURE a split ledger: function-space bars that match, weight-space bars that do not
+   COLOUR always light: white ground, ink, slate for AdamW, vermilion for Muon
+   TYPE   Instrument Sans for headings, figures and tables; Source Serif 4 for reading text
+   LAYOUT one 700px reading column, figures widen to 960px; header with section links, sticky above 900px */
+:root{color-scheme:light;
+--bg:light-dark(#ffffff,#111213);--ink:light-dark(#141414,#ececea);--quiet:light-dark(#5d6168,#a3a7ad);
+--rule:light-dark(#e4e5e7,#2a2c2f);--soft:light-dark(#f4f5f6,#1a1c1e);--chip:light-dark(#eceef0,#23262a);
+--muon:light-dark(#d93a14,#ff6a45);--muon-soft:light-dark(#fdebe5,#3a1b13);
+--adam:light-dark(#646a73,#9ba1aa);--adam-lt:light-dark(#c4c8ce,#4a4f57);--grid:light-dark(#eceef0,#25282b);--axis:light-dark(#9aa0a8,#5a6068)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.66 "Source Serif 4",Georgia,serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:color-mix(in srgb,var(--ink) 35%,transparent);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--muon)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--muon);outline-offset:2px;border-radius:3px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--ink);color:var(--bg);padding:8px 12px;font:600 14px "Instrument Sans",sans-serif;z-index:20}
+.skip:focus{left:16px}
+.sans,header,h1,h2,h3,h4,figure,figcaption,table,.toc,.callout b.lbl,.byline,.btn,.ledger,.key,footer{font-family:"Instrument Sans",system-ui,sans-serif}
+header{border-bottom:1px solid var(--rule);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);z-index:10}
+@media(min-width:900px){header{position:sticky;top:0}}
+.bar{max-width:1240px;margin:0 auto;padding:12px max(16px,4vw);display:flex;flex-wrap:wrap;gap:6px 24px;align-items:center;justify-content:space-between;font-size:14px}
+.crumb{color:var(--quiet)}.crumb a{text-decoration:none}.crumb b{color:var(--ink);font-weight:600}
+.secnav{display:flex;gap:4px;overflow-x:auto}
+.secnav a{flex:none;text-decoration:none;color:var(--quiet);padding:4px 8px;border-radius:6px;white-space:nowrap}
+.secnav a:hover,.secnav a.on{color:var(--ink);background:var(--chip)}
+main{padding:0 max(16px,4vw)}
+.col{max-width:700px;margin:0 auto}
+.wide{max-width:960px;margin:0 auto}
+.hero{padding:clamp(36px,6vw,80px) 0 8px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 18px;text-wrap:balance;max-width:900px}
+.dek{font-size:clamp(18px,2vw,21px);line-height:1.5;color:var(--quiet);margin:0 0 18px;max-width:760px}
+.byline{font-size:14px;color:var(--quiet);display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:28px}
+.byline b{color:var(--ink);font-weight:600}
+.status{display:inline-block;background:var(--muon-soft);color:var(--ink);border-radius:4px;padding:1px 8px}
+.ledger{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);margin:8px 0 10px}
+.ledger>section{padding:18px 0 20px}
+.ledger>section+section{border-left:1px solid var(--rule);padding-left:28px}
+.ledger>section:first-child{padding-right:28px}
+.ledger h2{font-size:22px;margin:0 0 2px;letter-spacing:-.01em}
+.ledger .sub{font-size:14px;color:var(--quiet);margin:0 0 14px}
+.lrow{margin:0 0 16px}
+.lrow .q{font-size:14px;font-weight:600;margin-bottom:6px}
+.lrow .q span{font-weight:400;color:var(--quiet)}
+.pair{display:grid;grid-template-columns:4.6em minmax(0,1fr) 4.4em;gap:4px 10px;align-items:center;font-size:13.5px}
+.pair .t{color:var(--quiet)}
+.pair .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{height:12px;background:var(--grid);border-radius:2px;overflow:hidden}
+.track i{display:block;height:100%;border-radius:2px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13.5px;color:var(--quiet);margin:8px 0 0}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:6px}
+.sw.a{background:var(--adam)}.sw.m{background:var(--muon)}.sw.l{background:var(--adam-lt)}
+h2.sec{font-size:clamp(26px,3.4vw,34px);line-height:1.1;letter-spacing:-.02em;font-weight:600;margin:0 0 18px;text-wrap:balance}
+.secno{display:block;font:600 15px "Instrument Sans",sans-serif;color:var(--muon);margin-bottom:8px}
+article>section{padding:clamp(36px,5vw,64px) 0 8px;border-top:1px solid var(--rule)}
+article>section.first{border-top:0}
+h3{font-size:21px;line-height:1.25;letter-spacing:-.01em;font-weight:600;margin:40px 0 10px;text-wrap:balance}
+h3 .n{color:var(--quiet);font-weight:500;margin-right:10px}
+p{margin:0 0 16px}
+ul,ol{padding-left:1.3em;margin:0 0 18px}
+li{margin-bottom:8px}
+li::marker{color:var(--quiet)}
+code{font:14.5px "JetBrains Mono",ui-monospace,monospace;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.m{font-family:"Source Serif 4",Georgia,serif;font-style:italic;white-space:nowrap}
+sup a.cite{font:600 12px "Instrument Sans",sans-serif;text-decoration:none;color:var(--muon);padding:0 1px}
+.lead-list{counter-reset:k;list-style:none;padding:0}
+.lead-list>li{counter-increment:k;position:relative;padding-left:40px;margin-bottom:14px}
+.lead-list>li::before{content:counter(k);position:absolute;left:0;top:2px;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 14px/26px "Instrument Sans",sans-serif;text-align:center}
+.toc{border:1px solid var(--rule);border-radius:10px;padding:20px 24px;margin:32px 0 8px;background:var(--soft)}
+.toc h2{font-size:15px;margin:0 0 10px;color:var(--quiet);font-weight:600}
+.toc ol{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:2px 24px}
+.toc li{margin:0}
+.toc a{display:block;text-decoration:none;padding:6px 0;font-size:16px}
+.toc a b{color:var(--muon);font-weight:600;margin-right:6px}
+.toc a:hover span{text-decoration:underline}
+figure{margin:28px auto 32px}
+.fhead{font-size:17px;font-weight:600;line-height:1.3;margin:0 0 2px}
+.fsub{font-size:14px;color:var(--quiet);margin:0 0 12px}
+.fig{position:relative;height:var(--h,320px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font-family:"Instrument Sans",sans-serif;font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg text.q{fill:var(--quiet)}
+figcaption{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;font-size:13.5px;color:var(--quiet);border-top:1px solid var(--rule);padding-top:8px;margin-top:10px}
+figcaption b{color:var(--ink);font-weight:600;margin-right:4px}
+figcaption span{flex:1 1 20em}
+.btn{font-size:13.5px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;padding:6px 10px;min-height:36px;cursor:pointer}
+.btn:hover{background:var(--chip)}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.scroll{overflow-x:auto;margin:22px 0 26px;border-top:2px solid var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-weight:600;font-size:13px;color:var(--quiet);vertical-align:bottom}
+td.n,th.n{text-align:right}td.n{white-space:nowrap}
+@media(min-width:1000px){.scroll{margin-left:-90px;margin-right:-90px}}
+td code,th code{font-size:12.5px;overflow-wrap:normal;white-space:nowrap}
+tr.hl td{background:var(--muon-soft)}
+.tcap{font:13.5px "Instrument Sans",sans-serif;color:var(--quiet);margin:-16px 0 26px}
+.tcap b{color:var(--ink)}
+.callout{background:var(--soft);border-radius:10px;padding:18px 22px;margin:24px 0}
+.callout b.lbl{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+.callout p:last-child,.callout ul:last-child{margin-bottom:0}
+.callout.take{background:var(--muon-soft)}
+.callout.take b.lbl{color:var(--muon)}
+.callout.take p{font-size:17.5px}
+.eq{font-size:21px;text-align:center;margin:22px 0;padding:14px;overflow-x:auto}
+.mir{list-style:none;padding:0;margin:20px 0 8px;border-top:2px solid var(--ink)}
+.mir li{display:grid;grid-template-columns:2em minmax(0,1fr) minmax(0,1fr);gap:4px 16px;padding:10px 0;border-bottom:1px solid var(--rule);margin:0;font:14.5px/1.45 "Instrument Sans",sans-serif}
+.mir li b{color:var(--muon)}
+.mir li .c{color:var(--quiet)}
+.mir li.h{font-size:13px;color:var(--quiet);font-weight:600}
+.setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin:22px 0}
+.setup div{background:var(--bg);padding:14px 16px;font:14px/1.45 "Instrument Sans",sans-serif}
+.setup b{display:block;font-size:13px;color:var(--quiet);font-weight:500;margin-bottom:4px}
+.hrow{display:grid;grid-template-columns:5.5em repeat(3,minmax(0,1fr));gap:10px 16px;align-items:center;font:13.5px "Instrument Sans",sans-serif}
+.hrow.hd{color:var(--ink);font-weight:600;align-items:end;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+.hrow.hd small{display:block;font-weight:400;color:var(--quiet)}
+.cellb{display:flex;align-items:center;gap:8px}
+.cellb .track{flex:1}
+.cellb .v{white-space:nowrap;font-variant-numeric:tabular-nums;width:3.6em}
+.dottrack{position:relative;height:14px;flex:1}
+.dottrack::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--grid)}
+.dottrack i{position:absolute;top:1px;width:12px;height:12px;border-radius:50%;background:var(--adam);transform:translateX(-50%)}
+.trow{display:grid;grid-template-columns:minmax(9em,15em) minmax(0,1fr);gap:4px 16px;align-items:center;padding:8px 0;border-bottom:1px solid var(--grid);font:14px "Instrument Sans",sans-serif}
+.trow .bars{display:grid;gap:4px}
+.trow .bars div{display:flex;align-items:center;gap:8px}
+.trow .bars i{display:block;height:11px;border-radius:2px}
+.trow .bars span{font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.refs{font-size:15px;line-height:1.55;padding-left:1.6em}
+.refs li{margin-bottom:10px}
+.refs a.back{text-decoration:none;color:var(--muon);margin-left:4px}
+footer{border-top:1px solid var(--rule);margin-top:56px;padding:24px max(16px,4vw) 48px;font-size:14px;color:var(--quiet)}
+footer .bar{padding:0}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font:13px/1.4 "Instrument Sans",sans-serif;padding:6px 9px;border-radius:6px;max-width:280px;opacity:0;transition:opacity .12s;z-index:40}
+.lb{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;z-index:30}
+.lb.open{display:flex}
+.lb .panel{background:var(--bg);border:1px solid var(--rule);border-radius:12px;width:min(1180px,100%);max-height:100%;overflow:auto;padding:20px 24px;box-shadow:0 10px 40px rgb(0 0 0/.15)}
+.lb .top{display:flex;justify-content:space-between;gap:12px;align-items:start}
+@media(max-width:600px){
+ body{font-size:16.5px}
+ .ledger{grid-template-columns:minmax(0,1fr)}
+ .ledger>section+section{border-left:0;border-top:1px solid var(--rule);padding-left:0}
+ .ledger>section:first-child{padding-right:0}
+ .mir li{grid-template-columns:1.6em minmax(0,1fr)}
+ .mir li .c{grid-column:2}
+ .hrow{grid-template-columns:3.6em repeat(3,minmax(0,1fr));gap:8px}
+ .cellb{flex-direction:column;align-items:stretch;gap:2px}
+ .trow{grid-template-columns:minmax(0,1fr)}
+ th,td{padding:6px 6px}table{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.pair{grid-template-columns:9.6em minmax(0,1fr) 4.4em}
+.pair .t{white-space:nowrap}
+h2.sec.small{font-size:24px}
+.notation{border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);margin:30px 0 8px;padding:16px 0 6px}
+.notation h2{font:600 17px "Instrument Sans",sans-serif;margin:0 0 10px}
+.notation dl{display:grid;grid-template-columns:minmax(8.5em,max-content) minmax(0,1fr);gap:8px 20px;margin:0;font:14.5px/1.5 "Instrument Sans",sans-serif}
+.notation dt{font-weight:600}
+.notation dd{margin:0;color:var(--quiet)}
+.lesson{font:15.5px/1.55 "Instrument Sans",sans-serif;border-left:3px solid var(--muon);padding:2px 0 2px 14px}
+.lesson b{color:var(--muon)}
+details.nums{margin:4px 0 24px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+details.nums>summary{font:600 14px "Instrument Sans",sans-serif;cursor:pointer;padding:10px 0;min-height:44px;display:flex;align-items:center;gap:8px;color:var(--quiet);list-style:none}
+details.nums>summary::-webkit-details-marker{display:none}
+details.nums>summary::before{content:"+";display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--chip);color:var(--ink);font-size:14px}
+details.nums[open]>summary::before{content:"−"}
+details.nums>summary:hover{color:var(--ink)}
+details.nums .scroll{margin:6px 0 20px}
+details.nums .tcap{margin:-12px 0 16px}
+details.nums>p{font-size:16px}
+@media(max-width:600px){.notation dl{grid-template-columns:minmax(0,1fr);gap:2px}.notation dd{margin-bottom:8px}.pair{grid-template-columns:9.2em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<a class="skip" href="#article">Skip to the article</a>
+<header>
+ <div class="bar">
+  <nav class="crumb" aria-label="Breadcrumb"><a href="/">Zhaoting Sun</a> / <a href="/blog/">Blog</a> / <b>Research notes</b></nav>
+  <nav class="secnav" aria-label="Sections">
+   <a href="#s0">0 · Background</a><a href="#s1">1 · Setup</a><a href="#s2">2 · Mirages</a><a href="#s3">3 · Function</a><a href="#s4">4 · Weights</a><a href="#s5">5 · Spectrum</a><a href="#s6">6 · Takeaways</a><a href="#sources">Sources</a>
+  </nav>
+ </div>
+</header>
+
+<main id="article">
+<div class="wide hero">
+ <h1>Does the implicit bias of Muon change how Diffusion Transformers learn?</h1>
+ <p class="dek">A case study on a small pixel-space DiT. Compared fairly, Muon and AdamW learn the same denoiser but store it in very different weights.</p>
+ <div class="byline"><span><b>Zhaoting Sun</b> · University of Minnesota</span><span>3 December 2026</span><span>30 min read</span><span class="status">Working draft: the last runs are still in progress</span></div>
+
+ <div class="ledger" aria-label="Summary: function space versus weight space">
+  <section>
+   <h2>What the model computes: the same</h2>
+   <p class="sub">Muon and AdamW compared at equal main-set loss</p>
+   <div class="lrow"><div class="q">Difference between denoiser outputs <span>· high noise, relative to two AdamW seeds</span></div>
+    <div class="pair"><span class="t">AdamW vs AdamW</span><div class="track"><i style="width:56%;background:var(--adam)"></i></div><span class="v">1.00×</span>
+    <span class="t">AdamW vs Muon</span><div class="track"><i style="width:49%;background:var(--muon)"></i></div><span class="v">0.87×</span></div></div>
+   <div class="lrow"><div class="q">Which tail images get memorized first <span>· rank correlation ρ</span></div>
+    <div class="pair"><span class="t">AdamW vs AdamW</span><div class="track"><i style="width:99.2%;background:var(--adam)"></i></div><span class="v">0.992</span>
+    <span class="t">AdamW vs Muon</span><div class="track"><i style="width:98.7%;background:var(--muon)"></i></div><span class="v">0.987</span></div></div>
+   <div class="lrow"><div class="q">How unequal the attention heads' roles are <span>· Gini</span></div>
+    <div class="pair"><span class="t">AdamW</span><div class="track"><i style="width:65.2%;background:var(--adam)"></i></div><span class="v">0.326</span>
+    <span class="t">Muon</span><div class="track"><i style="width:64%;background:var(--muon)"></i></div><span class="v">0.320</span></div></div>
+  </section>
+  <section>
+   <h2>How it is stored in the weights: not even close</h2>
+   <p class="sub">Same checkpoints; weight change since initialization</p>
+   <div class="lrow"><div class="q">Effective number of directions <span>· stable rank, all matrices</span></div>
+    <div class="pair"><span class="t">AdamW</span><div class="track"><i style="width:36.2%;background:var(--adam)"></i></div><span class="v">36.2</span>
+    <span class="t">Muon</span><div class="track"><i style="width:82.2%;background:var(--muon)"></i></div><span class="v">82.2</span></div></div>
+   <div class="lrow"><div class="q">Loss increase when only the top 128 directions are kept</div>
+    <div class="pair"><span class="t">AdamW</span><div class="track"><i style="width:6.8%;background:var(--adam)"></i></div><span class="v">+9%</span>
+    <span class="t">Muon</span><div class="track"><i style="width:100%;background:var(--muon)"></i></div><span class="v">+133%</span></div></div>
+   <div class="lrow"><div class="q">Share of energy in the single largest direction</div>
+    <div class="pair"><span class="t">AdamW</span><div class="track"><i style="width:55%;background:var(--adam)"></i></div><span class="v">4.1%</span>
+    <span class="t">Muon</span><div class="track"><i style="width:23%;background:var(--muon)"></i></div><span class="v">1.7%</span></div></div>
+  </section>
+ </div>
+ <div class="key"><span><i class="sw a"></i>AdamW</span><span><i class="sw m"></i>Muon</span><span>DiT-S/2 trained on CIFAR-10 animals plus a small set of SVHN digits</span></div>
+</div>
+
+<article class="col">
+<section class="first" aria-labelledby="tldr">
+ <h2 class="sec small" id="tldr">In short</h2>
+ <p>Muon trains a DiT faster than a well-tuned AdamW. Recent theory says it should also learn something <em>different</em>: flatter weight spectra, more evenly used attention heads, and a different balance between generalizing and memorizing. We tested this on a DiT whose training has a measurable switch from generalization to memorization. The answer splits in two.</p>
+ <ol class="lead-list">
+  <li><strong>Most apparent differences were artifacts.</strong> Five effects that looked like implicit bias came from an untuned baseline, learning-rate warm-up, a hypothesis that turned out false, Muon's uneven speed-up, and weight decay that only slowed training down.</li>
+  <li><strong>The learned function is the same.</strong> At equal loss, Muon's and AdamW's denoisers differ no more than two AdamW runs with different random seeds. Both memorize the same tail images in the same order (ρ = 0.987).</li>
+  <li><strong>The weights are very different.</strong> Muon spreads its weight changes over 2.3× more directions, and those extra directions do real work: keeping only the top 128 raises Muon's loss by 133%, AdamW's by 9%.</li>
+  <li><strong>Why both can be true.</strong> Real Muon (five Newton–Schulz steps) is far from the idealized "set every singular value to 1" update that theory studies. Measured by how strongly it flattens the gradient's spectrum, it sits right next to AdamW. Differences start to appear only when we push the update to the extremes.</li>
+ </ol>
+</section>
+
+<section aria-labelledby="bg">
+ <h2 class="sec" id="bg">What theory predicts</h2>
+ <p>Muon<sup><a class="cite" id="c1" href="#ref-1">1</a></sup> orthogonalizes each weight-matrix update: it keeps the gradient's singular directions and pushes all of its singular values toward 1. A wave of 2026 work argues that this changes <em>what</em> a network learns, not only how fast:</p>
+ <ul>
+  <li><strong>Rare features are learned earlier.</strong><sup><a class="cite" id="c2" href="#ref-2">2</a>,<a class="cite" id="c3" href="#ref-3">3</a></sup> With every direction growing at the same rate, small-signal features are learned alongside dominant ones. Muon beats Adam on imbalanced classes and on rare associations.</li>
+  <li><strong>No step-by-step curriculum.</strong><sup><a class="cite" id="c4" href="#ref-4">4</a></sup> In deep linear networks and linear attention, gradient descent learns one direction, and one attention head, at a time. Muon learns them all at once. In small synthetic transformers, losing that curriculum pushes Muon toward high-rank memorization.</li>
+  <li><strong>More memorization.</strong><sup><a class="cite" id="c5" href="#ref-5">5</a></sup> Muon-trained and fine-tuned GPT-2 models memorize more than Adam and SGD counterparts.</li>
+ </ul>
+ <p>The same theory paper<sup><a class="cite" href="#ref-4">4</a></sup> adds two caveats: Adam also escapes the step-by-step curriculum, and adding LayerNorm or MLPs removes it even for plain SGD. A real Diffusion Transformer<sup><a class="cite" id="c6" href="#ref-6">6</a></sup> has all of these. So does any of the predicted difference survive in a realistic model?</p>
+ <p>A DiT is a good place to look for two reasons. Its noise levels form a built-in hierarchy, from coarse layout at high noise to pixel detail at low noise. And on a small enough dataset it shows a sharp, measurable switch from generalizing to memorizing, which Section 0 explains.</p>
+
+ <aside class="notation" aria-labelledby="nh">
+  <h2 id="nh">Terms used throughout</h2>
+  <dl>
+   <dt>Main set, tail set</dt><dd>The training data is a mix: 30,000 CIFAR-10 animal images (main) and a small set of N SVHN digits (tail), drawn with probability π per sample.</dd>
+   <dt>ω = π / N</dt><dd>How often each tail image is seen. Higher ω makes the tail easier to memorize.</dd>
+   <dt>L<sub>main</sub></dt><dd>Denoising loss on held-out main images. It is our progress clock.</dd>
+   <dt>L<sub>tail</sub></dt><dd>Denoising loss on held-out tail digits: how well the model generalizes on the tail.</dd>
+   <dt>M</dt><dd>Memorization ratio: held-out tail loss ÷ training tail loss. 1 means no memorization; larger means the model fits its training digits much better than new ones.</dd>
+   <dt>τ<sub>gen</sub>, τ<sub>mem</sub>, R</dt><dd>The step at which the model generalizes on the tail, the step at which it starts memorizing it, and the window between them, R = τ<sub>mem</sub> / τ<sub>gen</sub>.</dd>
+   <dt>Equal-loss comparison</dt><dd>We compare Muon and AdamW when both reach the same L<sub>main</sub>, not at the same step, because Muon gets there sooner.</dd>
+   <dt>Stable rank</dt><dd>‖ΔW‖<sub>F</sub>² / ‖ΔW‖<sub>2</sub>²: roughly, how many directions share the energy of a weight change.</dd>
+  </dl>
+ </aside>
+
+ <nav class="toc" aria-labelledby="toc-h">
+  <h2 id="toc-h">Contents</h2>
+  <ol>
+   <li><a href="#s0"><b>0 ·</b><span>Background: generalize, then memorize</span></a></li>
+   <li><a href="#s1"><b>1 ·</b><span>Setup</span></a></li>
+   <li><a href="#s2"><b>2 ·</b><span>Five mirages</span></a></li>
+   <li><a href="#s3"><b>3 ·</b><span>Same function</span></a></li>
+   <li><a href="#s4"><b>4 ·</b><span>Different weights</span></a></li>
+   <li><a href="#s5"><b>5 ·</b><span>Why both: the spectral exponent</span></a></li>
+   <li><a href="#s6"><b>6 ·</b><span>Takeaways</span></a></li>
+   <li><a href="#methods"><b>· </b><span>Methods and run index</span></a></li>
+  </ol>
+ </nav>
+</section>
+
+<section id="s0" aria-labelledby="h0">
+ <span class="secno">Section 0</span>
+ <h2 class="sec" id="h0">Background: a DiT generalizes first, then memorizes</h2>
+ <p>A diffusion model trained on a finite dataset has an awkward optimum. The denoiser with the lowest possible training loss simply averages over the training images, so sampling from it can only reproduce them. Real networks do not go there straight away. Training passes through two phases:</p>
+ <ul>
+  <li><strong>Generalization (early).</strong> The model learns a smooth denoiser that also works on images it has never seen. Training and test loss fall together, and samples are new images.</li>
+  <li><strong>Memorization (late).</strong> The model keeps lowering the training loss by fitting individual training images. Training and test loss split apart, and samples start to copy training data.</li>
+ </ul>
+ <p>Bonnaire et al.<sup><a class="cite" id="c7" href="#ref-7">7</a></sup> name the two moments: <span class="m">τ<sub>gen</sub></span>, when good samples appear, and <span class="m">τ<sub>mem</sub></span>, when memorization begins. As the dataset grows, τ<sub>gen</sub> barely moves while τ<sub>mem</sub> grows linearly, so the <strong>generalization window</strong> between them widens. With enough images it never closes: two denoisers trained on disjoint halves of a large dataset learn nearly the same function.<sup><a class="cite" id="c8" href="#ref-8">8</a></sup></p>
+ <figure>
+  <p class="fhead">The generalization window sits between two moments</p>
+  <p class="fsub" id="win-sub"></p>
+  <div class="seg" role="group" aria-label="Which setting to show"><button class="btn" id="cell-anchor" aria-pressed="true">Anchor setting, ω = 2.3 × 10⁻⁴</button><button class="btn" id="cell-stress" aria-pressed="false">Stress setting, ω = 3.75 × 10⁻³</button></div>
+  <div class="fig" data-chart="window" style="--h:300px"><svg role="img" aria-label="Schematic of tail training and test loss over training, with the generalization window between tau gen and tau mem"></svg></div>
+  <figcaption><span><b>Figure 0.1.</b> Schematic, not measured curves. The edges move as the scaling laws in Section 3 say (τ<sub>mem</sub> ∝ N/π, τ<sub>gen</sub> ∝ π<sup>−1/2</sup>): from the anchor to the stress setting, τ<sub>mem</sub> comes 16× earlier and τ<sub>gen</sub> 2× earlier, so the window shrinks 8×.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <p>In our data the 30,000-image main set memorizes far more slowly than the small tail set. So L<sub>main</sub> works as a progress clock, and the tail is where we watch the switch. τ<sub>gen</sub> is the step at which held-out tail loss first gets within 1.2× of its best value; τ<sub>mem</sub> is the step at which training and held-out tail losses split. The window size follows from the two scaling laws:</p>
+ <div class="eq m">R = τ<sub>mem</sub> / τ<sub>gen</sub> ∝ N / √π</div>
+ <p>An optimizer with a different implicit bias could move either edge: reach τ<sub>gen</sub> sooner by learning the tail's shared structure faster, or reach τ<sub>mem</sub> sooner by fitting individual digits earlier. That is what "implicit bias" means in this setting, and two of the claims in Section 2 are claims about R.</p>
+</section>
+
+<section id="s1" aria-labelledby="h1">
+ <span class="secno">Section 1</span>
+ <h2 class="sec" id="h1">Setup</h2>
+ <div class="setup">
+  <div><b>Model</b>Unconditional pixel-space DiT-S/2: about 16M parameters, 6 blocks, width 384, 6 attention heads, QK-norm, EDM preconditioning<sup><a class="cite" id="c9" href="#ref-9">9</a></sup></div>
+  <div><b>Main set</b>30,000 CIFAR-10<sup><a class="cite" id="c10" href="#ref-10">10</a></sup> animal images, 6,000 held out</div>
+  <div><b>Tail set</b>N SVHN<sup><a class="cite" id="c11" href="#ref-11">11</a></sup> digits, drawn with probability π; 26,032 held out</div>
+  <div><b>Anchor setting</b>π = 0.12, N = 512. Four seed pairs. Most results come from here.</div>
+  <div><b>Stress setting</b>π = 0.48, N = 128: each digit is seen 16× as often, so memorization comes much sooner.</div>
+ </div>
+ <p><strong>Rules for a fair comparison.</strong> Each rule below exists because breaking it produced one of the mirages in Section 2.</p>
+ <ul>
+  <li><strong>Paired seeds.</strong> Every Muon run has an AdamW twin with the same initialization and data order, so we can separate "changed the optimizer" from "changed the seed".</li>
+  <li><strong>Same tail digits</strong> in every run, so we can compare which digits each optimizer memorizes.</li>
+  <li><strong>Tuned AdamW</strong> (learning rate 10⁻³, β₂ = 0.95), and Muon at learning rate 0.02.</li>
+  <li><strong>Same settings for the non-matrix parameters.</strong> Muon only updates the 2D weight matrices; embeddings, norms, biases and the output layer use an internal AdamW, which we set to match the AdamW baseline.</li>
+  <li><strong>No warm-up and no weight decay</strong>, unless a section says otherwise.</li>
+  <li><strong>Equal-loss comparisons.</strong> Muon is faster, so at the same step it is simply further along. We therefore compare the two optimizers when they reach the same L<sub>main</sub>, which removes the speed difference and leaves only differences in path.</li>
+ </ul>
+</section>
+
+<section id="s2" aria-labelledby="h2">
+ <span class="secno">Section 2</span>
+ <h2 class="sec" id="h2">Five mirages: confounds that look like implicit bias</h2>
+ <p>Before finding what really differs, we spent two weeks chasing five effects that each looked like textbook implicit bias. None survived. In diffusion training, almost every naive optimizer comparison leaks a confound, so it is worth seeing how each one fooled us.</p>
+ <ul class="mir">
+  <li class="h"><span></span><span>What it looked like</span><span class="c">What it was</span></li>
+  <li><b>1</b><span>Muon gets far better FID</span><span class="c">An untuned AdamW baseline</span></li>
+  <li><b>2</b><span>Muon shrinks the generalization window</span><span class="c">An interaction with learning-rate warm-up</span></li>
+  <li><b>3</b><span>Muon erases the weighting across noise levels</span><span class="c">A hypothesis that the data rejected</span></li>
+  <li><b>4</b><span>Muon widens the generalization window 1.47×</span><span class="c">Muon's speed-up changes over training</span></li>
+  <li><b>5</b><span>Weight decay cures Muon's memorization</span><span class="c">Weight decay only slowed training</span></li>
+ </ul>
+
+ <h3><span class="n">2.1</span>"Muon gets far better FID than AdamW"</h3>
+ <p><strong>What we saw.</strong> In our first pilot, Muon reached FID 21.6 and AdamW 30.3. But the AdamW recipe was an old one from uniform CIFAR training (learning rate 10⁻⁴, β₂ = 0.999).<sup><a class="cite" id="c12" href="#ref-12">12</a></sup></p>
+ <p><strong>What was going on.</strong> Retuning AdamW closed most of the gap. A larger learning rate (3 × 10⁻³) made AdamW unstable, while Muon was insensitive to its learning rate between 0.005 and 0.04.</p>
+ <figure>
+  <p class="fhead">Tuning AdamW closes most of the FID gap to Muon</p>
+  <p class="fsub" id="fid-sub"></p>
+  <div class="fig" data-chart="fid" style="--h:240px"><svg role="img" aria-label="FID ranges for old AdamW, tuned AdamW and tuned Muon"></svg></div>
+  <figcaption><span><b>Figure 2.1.</b> Anchor setting, 2 seeds per optimizer, FID of EMA weights at 100k steps. Line: range over seeds; dot: midpoint. Lower is better.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <p class="lesson"><b>Lesson.</b> After tuning, Muon still leads by about 2 FID points. The rest of the gap was the baseline.</p>
+
+ <h3><span class="n">2.2</span>"Muon shrinks the generalization window on hard tails"</h3>
+ <p><strong>What we saw.</strong> With 2,000 warm-up steps, we ran a grid of 12 (π, N) settings. In 4 of 6 comparable settings, Muon's window was 20–26% shorter than AdamW's. In the stress setting, Muon's best held-out tail loss was also worse (0.00394–0.00397 vs 0.00362), and making the update gradually less orthogonal closed the gap step by step.</p>
+ <p><strong>What was going on.</strong> We reran 8 of the settings without warm-up. AdamW did not change, but Muon's best tail loss now matched AdamW's in every setting (within 2.5%; stress setting: 0.00366 vs 0.00362). Compared at equal L<sub>main</sub>, Muon without warm-up even memorized <em>less</em> than AdamW (M = 2.37 vs 3.78 at π = 0.12, N = 32; 3.29 vs 3.72 in the stress setting).</p>
+ <p class="lesson"><b>Lesson.</b> Warm-up interacts with Muon's orthogonalized update. Remove it before comparing.</p>
+
+ <h3><span class="n">2.3</span>"Muon erases the loss weighting across noise levels"</h3>
+ <p><strong>The hypothesis.</strong> Diffusion training weights its loss across noise levels on purpose. If each noise level relied on its own set of singular directions, then equalizing singular values, as Muon does, would wipe out that weighting.</p>
+ <p><strong>What we found.</strong> A probe on 7 checkpoints, with no extra training, rejected it. Neighbouring noise levels share 40–77% of their top 16 singular directions. Up-weighting one noise level by 3× or 10× shifts training in the same way under Muon and under Adam.</p>
+ <p class="lesson"><b>Lesson.</b> Noise levels do not live in separate subspaces, so there is nothing for Muon to erase.</p>
+
+ <h3><span class="n">2.4</span>"Muon widens the generalization window 1.47×"</h3>
+ <p><strong>What we saw.</strong> With every rule from Section 1 in place (4–5 seed pairs), Muon reached τ<sub>gen</sub> 2.78× sooner than AdamW [95% CI 2.55–3.05] but τ<sub>mem</sub> only 1.80× sooner (about 27k vs 50k steps). Its window R was therefore 1.47× wider [1.31–1.63]. This looked like the real thing: Muon generalizing on the tail early while delaying memorization.</p>
+ <p><strong>What was going on.</strong> The ratio of the two windows is just the ratio of two speed-ups:</p>
+ <div class="eq">R<sub>Muon</sub> / R<sub>AdamW</sub> = (Muon's speed-up at τ<sub>gen</sub>) ÷ (Muon's speed-up at τ<sub>mem</sub>)</div>
+ <p>If Muon were uniformly faster, the two speed-ups would be equal and the ratio would be 1. A ratio above 1 can mean a real tail effect, or simply that Muon's speed-up shrinks over training: τ<sub>gen</sub> happens early, when Muon is far ahead, and τ<sub>mem</sub> happens late, when it is less so. Three checks separated the two:</p>
+ <ol>
+  <li><strong>Vary the threshold that defines τ<sub>gen</sub>.</strong> A real effect should not depend on it. Instead the ratio rose and fell: 1.18 at a loose threshold (1.5× the best loss), 1.59–1.68 in the middle (1.2–1.35×), 1.21–1.36 at a strict one (1.03–1.10×). It was tracing Muon's speed-up curve.</li>
+  <li><strong>Repeat the analysis on the main set.</strong> A tail-specific effect should not appear there. The same rise-and-fall did.</li>
+  <li><strong>Fit a constant speed-up.</strong> On L<sub>main</sub> the best constant is 1.82×, but it predicts the early milestones 37–53% too late, in all 4 seeds.</li>
+ </ol>
+ <p class="lesson"><b>Lesson.</b> Muon's speed-up is uneven, about 2.8× early and 1.3–1.8× later. Any ratio of two times measured in steps mixes this in. This is why every functional comparison from here on is an equal-loss comparison.</p>
+ <details class="nums"><summary>Is the uneven speed-up just weight-norm growth?</summary>
+  <p>Without weight decay, growing weights act like a slowly decaying learning rate, which could make Muon's clock uneven. Measuring time in units of 1/‖W‖<sub>F</sub> makes the speed-up <em>less</em> even (max/min 1.73 vs 1.62 in raw steps), because the speed-up rises and falls (2.10 → 1.33 → 1.67) while the weight-norm ratio only grows. So weight-norm growth is not the explanation.</p>
+ </details>
+
+ <h3><span class="n">2.5</span>"Weight decay cures Muon's memorization without hurting FID"</h3>
+ <p><strong>What we saw.</strong> At 100k steps, adding weight decay (4 × 10⁻⁵) to Muon cut the share of generated tail samples that copy a training digit from 2.37% to 0.47%, while EMA FID stayed flat (20.8 vs 21.6). It looked like a free remedy.</p>
+ <p><strong>What was going on.</strong> Compared at equal L<sub>main</sub>, memorization did not move at all (M = 1.34–1.47 across all decay strengths). Weight decay slowed training: the strongest setting took 1.5× more steps to reach the same main loss. At a fixed 100k steps, the decayed models were simply earlier on the same learning curve.</p>
+ <figure>
+  <p class="fhead">Weight decay slows training; at equal loss, memorization does not change</p>
+  <p class="fsub">Copy rate falls with weight decay only because the runs get less far in 100k steps</p>
+  <div id="wdfig"></div>
+  <figcaption><span><b>Figure 2.2.</b> Muon, anchor setting, 2 seeds. Copy rate from EMA samples at 100k steps; M and steps at the first time L<sub>main</sub> reaches 0.0198.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <p>The slowdown is visible in raw-weight FID (29.9 → 37.1 at the strongest decay). EMA FID hid it, because the EMA averages over the last ~10k steps.</p>
+ <details class="nums"><summary>Show the numbers</summary>
+  <div class="scroll"><table>
+   <thead><tr><th>Weight decay</th><th class="n">Steps to L<sub>main</sub> = 0.0198</th><th class="n">L<sub>tail</sub> there</th><th class="n">M there</th><th class="n">Steps to 0.0197</th><th class="n">Raw FID (copy)</th><th class="n">EMA FID (copy)</th></tr></thead>
+   <tbody>
+    <tr><td>0</td><td class="n">24,395</td><td class="n">0.00550</td><td class="n">1.43</td><td class="n">29,260</td><td class="n">29.9 (1.92%)</td><td class="n">21.6 (2.37%)</td></tr>
+    <tr><td>1 × 10⁻⁵</td><td class="n">23,346</td><td class="n">0.00543</td><td class="n">1.34</td><td class="n">33,072</td><td class="n">29.4 (0.76%)</td><td class="n">20.6 (1.53%)</td></tr>
+    <tr><td>4 × 10⁻⁵</td><td class="n">28,802</td><td class="n">0.00550</td><td class="n">1.47</td><td class="n">51,867</td><td class="n">35.1 (0.22%)</td><td class="n">20.8 (0.47%)</td></tr>
+    <tr><td>1 × 10⁻⁴</td><td class="n">37,115</td><td class="n">0.00551</td><td class="n">1.43</td><td class="n">85,866</td><td class="n">37.1 (0.02%)</td><td class="n">24.1 (0.04%)</td></tr>
+   </tbody></table></div>
+  <p class="tcap">FID and copy rate at 100k steps. 0.0197 is within 1% of the best loss these runs reach (0.0195–0.0197), so those step counts are noisy; one seed at 10⁻⁴ bottoms out at 0.01968.</p>
+ </details>
+ <p class="lesson"><b>Lesson.</b> Judge memorization at equal loss, not at equal steps.</p>
+ <div class="callout take"><b class="lbl">Takeaway</b><p>Tune the baseline, match the non-matrix settings, drop warm-up, and compare at equal loss. Each of the five mirages broke one of these rules.</p></div>
+</section>
+
+<section id="s3" aria-labelledby="h3">
+ <span class="secno">Section 3</span>
+ <h2 class="sec" id="h3">Same function: Muon and AdamW learn the same denoiser</h2>
+ <p>With the confounds removed, we looked for any functional difference at all, from coarse statistics down to the denoiser's raw outputs. We found none larger than seed noise.</p>
+
+ <h3><span class="n">3.1</span>Same scaling laws, same tail curves</h3>
+ <p>Both optimizers follow the same laws across the (π, N) grid: τ<sub>mem</sub> ∝ N/π and τ<sub>gen</sub> ∝ π<sup>−1/2</sup>. In the anchor setting (4 seed pairs), held-out tail loss at equal L<sub>main</sub> shows no systematic difference. Only at the lowest loss level does M drift slightly, and not significantly (Muon − AdamW = +0.30 ± 0.21).</p>
+
+ <h3><span class="n">3.2</span>Same digits memorized, in the same order</h3>
+ <p>We scored how strongly each tail digit is memorized and ranked the digits. The ranking from Muon and the ranking from AdamW correlate at <strong>ρ = 0.987</strong>. Two AdamW seeds correlate at 0.992 and two Muon seeds at 0.981, so the optimizers agree as closely as seeds do.</p>
+
+ <h3><span class="n">3.3</span>Same denoiser outputs</h3>
+ <p>Equal average losses could still hide two different functions. So we compared the denoisers directly: for every pair of runs, the mean squared difference between their outputs on the same noisy inputs. Two references tell us what "different" looks like: AdamW against AdamW with another seed, and Muon against Muon with another seed. We used late checkpoints at equal L<sub>main</sub> (AdamW at 65k steps, Muon at 35k) and three noise levels.</p>
+ <figure>
+  <p class="fhead">Switching AdamW for Muon changes the denoiser about as much as changing the seed</p>
+  <p class="fsub">AdamW vs Muon (same seed) is at most 1.03× the larger seed-to-seed difference, and smaller than both at high noise</p>
+  <div class="key" style="margin:0 0 6px"><span><i class="sw l"></i>seed-to-seed range (AdamW pair to Muon pair)</span><span><i class="sw m" style="border-radius:50%"></i>AdamW vs Muon, same seed</span><span><i class="sw" style="border:2px solid var(--muon);border-radius:50%"></i>AdamW vs Muon, different seeds</span></div>
+  <div class="fig" data-chart="dist" style="--h:360px"><svg role="img" aria-label="Denoiser output differences relative to two AdamW seeds"></svg></div>
+  <figcaption><span><b>Figure 3.1.</b> 4 seeds, late equal-loss checkpoints. Each row is divided by its AdamW-vs-AdamW difference. At low noise all differences round to the same value, so every ratio reads 1.0.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <p>At high noise, where the denoiser decides coarse layout, AdamW and Muon started from the <em>same</em> seed are closer to each other than two AdamW runs with different seeds (main set: 0.00560 vs 0.00641; two Muon runs: 0.00925). At mid and low noise the three differences are equal to within rounding. In other words, the random seed shapes the learned denoiser at least as much as the choice of optimizer.</p>
+ <details class="nums"><summary>Show the numbers</summary>
+  <div class="scroll"><table>
+   <thead><tr><th>Data · noise</th><th class="n">Loss AdamW / Muon</th><th class="n">AdamW vs AdamW</th><th class="n">Muon vs Muon</th><th class="n">AdamW vs Muon, same seed</th><th class="n">AdamW vs Muon, diff. seed</th><th class="n">CKA (AdamW pair / Muon pair / cross)</th></tr></thead>
+   <tbody>
+    <tr class="hl"><td>Main · high</td><td class="n">0.1278 / 0.1292</td><td class="n">0.00641</td><td class="n">0.00925</td><td class="n"><b>0.00560</b></td><td class="n">0.00769</td><td class="n">0.947 / 0.948 / 0.944</td></tr>
+    <tr><td>Main · mid</td><td class="n">0.00831 / 0.00829</td><td class="n">0.00033</td><td class="n">0.00034</td><td class="n">0.00035</td><td class="n">0.00034</td><td class="n">0.937 / 0.953 / 0.931</td></tr>
+    <tr><td>Main · low</td><td class="n">0.00057 / 0.00057</td><td class="n">0.00002</td><td class="n">0.00002</td><td class="n">0.00002</td><td class="n">0.00002</td><td class="n">0.910 / 0.947 / 0.907</td></tr>
+    <tr class="hl"><td>Tail held-out · high</td><td class="n">0.0858 / 0.0830</td><td class="n">0.00696</td><td class="n">0.00992</td><td class="n"><b>0.00514</b></td><td class="n">0.00840</td><td class="n">0.959 / 0.961 / 0.962</td></tr>
+    <tr><td>Tail held-out · mid</td><td class="n">0.00371 / 0.00377</td><td class="n">0.00104</td><td class="n">0.00107</td><td class="n">0.00110</td><td class="n">0.00108</td><td class="n">0.924 / 0.943 / 0.912</td></tr>
+    <tr class="hl"><td>Tail training · high</td><td class="n">0.0759 / 0.0734</td><td class="n">0.00685</td><td class="n">0.00903</td><td class="n"><b>0.00502</b></td><td class="n">0.00795</td><td class="n">0.930 / 0.950 / 0.945</td></tr>
+    <tr><td>Tail training · mid</td><td class="n">0.00173 / 0.00170</td><td class="n">0.00092</td><td class="n">0.00096</td><td class="n">0.00098</td><td class="n">0.00095</td><td class="n">0.908 / 0.937 / 0.893</td></tr>
+   </tbody></table></div>
+  <p class="tcap">Mean squared output difference E‖D<sub>1</sub>(x, σ) − D<sub>2</sub>(x, σ)‖² and last-block linear CKA<sup><a class="cite" id="c13" href="#ref-13">13</a></sup>. Shaded rows: high noise, where the same-seed AdamW–Muon pair is the closest of all.</p>
+ </details>
+
+ <h3><span class="n">3.4</span>Attention heads specialize the same way</h3>
+ <p>Theory predicts that Muon uses its attention heads more evenly. We measure evenness with a Gini coefficient: 0 if every head matters equally, approaching 1 if one head does all the work.</p>
+ <p><strong>Measured on the weights, Muon looks more even.</strong> Using the size of each head's output weights, Muon's Gini is 1.6× lower (0.057 vs 0.090), seemingly confirming Theorem 5.1 of Dragutinović et al.<sup><a class="cite" href="#ref-4">4</a></sup> But this is arithmetic, not learning. The output projection is a square 384 × 384 matrix, and an orthogonal update gives every column, and so every head, exactly the same update size at every step.</p>
+ <p><strong>Measured on the function, they are the same.</strong> We switched off each of the 36 heads in turn and recorded how much the loss rose. The Gini of these losses is virtually identical:</p>
+ <ul>
+  <li><strong>AdamW:</strong> 0.326 on the main set (seeds: 0.278, 0.374); 0.515 on the tail (0.546, 0.484)</li>
+  <li><strong>Muon:</strong> 0.320 on the main set (0.329, 0.311); 0.472 on the tail (0.468, 0.476)</li>
+ </ul>
+
+ <h3><span class="n">3.5</span>Why a small per-step bias does not add up</h3>
+ <p>At the same weights, Muon's update on the weight matrices does lean slightly more toward fitting training digits than AdamW's: our alignment measure rises from +0.03 to +0.13 between steps 2k and 40k. But the matrices are only part of the model. Counting all parameters, the lean shrinks about 4×. Summed over training, it predicts less than a 1% change in M, well inside seed-to-seed variation.</p>
+ <div class="callout take"><b class="lbl">Takeaway</b><p>At equal loss, replacing AdamW with Muon changes the learned denoiser no more than changing the random seed: same scaling laws, same memorized digits in the same order, same use of attention heads.</p></div>
+</section>
+
+<section id="s4" aria-labelledby="h4">
+ <span class="secno">Section 4</span>
+ <h2 class="sec" id="h4">Different weights: same function, very different geometry</h2>
+ <p>If Muon and AdamW compute the same denoiser, do they also arrive at similar weights? Not even close.</p>
+
+ <h3><span class="n">4.1</span>Muon spreads its weight changes over 1.5–3.8× more directions</h3>
+ <p>We took the change in each weight matrix since initialization, ΔW = W − W<sub>0</sub>, for all 24 matrices in the transformer blocks, at equal L<sub>main</sub> (AdamW at about 63k steps, Muon at about 35k; 4 seed pairs), and computed its stable rank.</p>
+ <figure>
+  <p class="fhead">At equal loss, Muon spreads its weight changes over far more directions</p>
+  <p class="fsub">Stable rank of ΔW is 1.5–3.8× AdamW's for each layer type, and 2.3× overall</p>
+  <div class="fig" data-chart="rank" style="--h:280px"><svg role="img" aria-label="Stable rank of weight changes per layer type"></svg></div>
+  <figcaption><span><b>Figure 4.1.</b> 4 seed pairs, 24 matrices, at L<sub>main</sub> = 0.01987. qkv: attention input projection; proj: attention output; fc1, fc2: MLP layers.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <p>The gap is stable late in training: as L<sub>main</sub> falls from 0.02056 to 0.01987, the largest direction's share of AdamW's weight-change energy drops from 7.4% to 4.1%, while Muon's stays at 1.7–1.8%. Two simpler explanations do not hold:</p>
+ <ul>
+  <li><strong>Not an initialization effect.</strong> Muon's ΔW is 19× larger than W<sub>0</sub> (AdamW's: 5.3×) and nearly orthogonal to it (cosine −0.01), so it is not cancelling the initialization.</li>
+  <li><strong>Not a lack of weight decay.</strong> Even with strong weight decay (10⁻⁴), Muon's weights keep a stable rank of 90.9 against AdamW's 37.4.</li>
+ </ul>
+ <p>This matches the weight-geometry predictions of Wang et al.<sup><a class="cite" href="#ref-3">3</a></sup> and Dragutinović et al.<sup><a class="cite" href="#ref-4">4</a></sup>, now inside a full Diffusion Transformer.</p>
+ <details class="nums"><summary>Show the numbers</summary>
+  <div class="scroll"><table>
+   <thead><tr><th>Layer</th><th class="n">Stable rank AdamW</th><th class="n">Stable rank Muon</th><th class="n">Muon ÷ AdamW</th><th class="n">Effective rank AdamW</th><th class="n">Effective rank Muon</th><th class="n">Spectrum tail slope AdamW / Muon</th></tr></thead>
+   <tbody>
+    <tr><td>qkv</td><td class="n">22.0</td><td class="n">84.1</td><td class="n">3.8×</td><td class="n">285.4</td><td class="n">333.9</td><td class="n">−0.80 / −0.56</td></tr>
+    <tr><td>fc1</td><td class="n">30.2</td><td class="n">83.8</td><td class="n">2.8×</td><td class="n">312.1</td><td class="n">349.2</td><td class="n">−0.68 / −0.47</td></tr>
+    <tr><td>fc2</td><td class="n">44.5</td><td class="n">90.6</td><td class="n">2.0×</td><td class="n">331.5</td><td class="n">354.9</td><td class="n">−0.58 / −0.44</td></tr>
+    <tr><td>proj</td><td class="n">48.1</td><td class="n">70.3</td><td class="n">1.5×</td><td class="n">256.8</td><td class="n">282.8</td><td class="n">−1.20 / −0.94</td></tr>
+    <tr class="hl"><td><b>All</b></td><td class="n"><b>36.2</b></td><td class="n"><b>82.2</b></td><td class="n"><b>2.3×</b></td><td class="n"><b>296.4</b></td><td class="n"><b>330.2</b></td><td class="n">—</td></tr>
+   </tbody></table></div>
+  <p class="tcap">A flatter (less negative) tail slope means small singular values decay more slowly. With weight decay 10⁻⁴, the stable ranks of ΔW are 91.8 (Muon) and 48.9 (AdamW).</p>
+ </details>
+
+ <h3><span class="n">4.2</span>Are the extra directions doing work, or just noise?</h3>
+ <p>If both optimizers compute the same function, Muon's extra directions might be harmless noise that the network ignores. To test this, we edited every weight matrix of trained checkpoints, replacing ΔW with a truncated version, and measured the loss again:</p>
+ <ul>
+  <li><strong>Keep top r:</strong> keep only the r largest singular directions.</li>
+  <li><strong>Keep a share of energy:</strong> keep as many directions as needed for 70% or 85% of the squared singular values.</li>
+  <li><strong>Rotate the tail:</strong> keep the top directions, but replace the remaining directions with random ones of the same size.</li>
+  <li><strong>Drop top 8:</strong> remove the 8 largest directions and keep the rest.</li>
+ </ul>
+ <figure>
+  <p class="fhead">Muon needs its small directions: truncation hurts it far more</p>
+  <p class="fsub">Keeping the top 128 directions costs Muon +133% main loss vs +9% for AdamW; dropping the top 8 reverses the order</p>
+  <div class="key" style="margin:0 0 8px"><span><i class="sw a"></i>AdamW (65k steps)</span><span><i class="sw m"></i>Muon (35k steps)</span></div>
+  <div id="truncfig"></div>
+  <figcaption><span><b>Figure 4.2.</b> Seed 0, equal-loss checkpoints. Bars: increase in L<sub>main</sub> over the unedited model (0.02105 for AdamW, 0.02100 for Muon). Seed 1 shows the same pattern.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <ol>
+  <li><strong>Muon's extra directions are load-bearing.</strong> Removing them, or replacing them with random ones, damages Muon's denoiser. Even at the same retained energy (85%), Muon keeps more directions than AdamW (about 196 vs 147) and still loses more (+54% vs +16%).</li>
+  <li><strong>AdamW is top-heavy.</strong> Deleting just the 8 largest directions raises AdamW's loss by 246%, but Muon's by only 92%.</li>
+  <li><strong>AdamW's weights compress much better.</strong> In both models, cutting the smallest 15–25% of the energy removes almost all memorization (M falls from about 1.65 to 1.00): memorization lives mostly in the small directions. But for AdamW this costs little (+9% loss at r = 128), and for Muon a lot (+133%).</li>
+ </ol>
+ <details class="nums"><summary>Show the numbers</summary>
+  <div class="scroll"><table>
+   <thead><tr><th>Edit (seed 0)</th><th class="n">AdamW: L<sub>main</sub> / L<sub>tail</sub> / M</th><th class="n">Muon: L<sub>main</sub> / L<sub>tail</sub> / M</th></tr></thead>
+   <tbody>
+    <tr><td>None (all 384 directions)</td><td class="n">0.02105 / 0.00548 / 1.647</td><td class="n">0.02100 / 0.00541 / 1.724</td></tr>
+    <tr><td>Keep top 64</td><td class="n">0.03255 / 0.01345 / 1.059</td><td class="n">0.08536 / 0.07008 / 1.156</td></tr>
+    <tr class="hl"><td>Keep top 128</td><td class="n">0.02301 / 0.00685 / 1.012</td><td class="n">0.04892 / 0.02919 / 1.103</td></tr>
+    <tr><td>Keep 85% energy (AdamW r ≈ 147, Muon r ≈ 196)</td><td class="n">0.02433 / 0.00776 / 0.998</td><td class="n">0.03226 / 0.01470 / 1.161</td></tr>
+    <tr><td>Keep 70% energy (r ≈ 90 / 133)</td><td class="n">0.03739 / 0.01701 / 1.070</td><td class="n">0.05198 / 0.03183 / 1.178</td></tr>
+    <tr><td>Rotate the tail, 70% energy</td><td class="n">0.05720 / 0.03201 / 1.157</td><td class="n">0.07150 / 0.04940 / 1.137</td></tr>
+    <tr class="hl"><td>Drop top 8</td><td class="n">0.07281 / 0.04525 / 1.184</td><td class="n">0.04027 / 0.02208 / 0.984</td></tr>
+   </tbody></table></div>
+  <p class="tcap">Keeping the top 64 / 128 directions retains 56.7% / 76.5% of AdamW's energy and 40.1% / 63.4% of Muon's. Seed 1: keep top 128, AdamW 0.02323 vs Muon 0.04237; keep 85%, 0.02563 vs 0.03132; for Muon, rotating the tail at 70% gives 0.07606 vs 0.05392 for dropping it.</p>
+ </details>
+ <div class="callout take"><b class="lbl">Takeaway</b><p>Muon builds the same denoiser out of 1.5–3.8× more directions, and those directions do real work. AdamW concentrates the function in a few large directions, which makes its checkpoints far easier to compress.</p></div>
+</section>
+
+<section id="s5" aria-labelledby="h5">
+ <span class="secno">Section 5</span>
+ <h2 class="sec" id="h5">Why both can be true: the spectral exponent</h2>
+ <p>Theory finds sharp functional differences between Muon and plain gradient descent. We find none between Muon and AdamW. To reconcile the two, we place every optimizer on one axis.</p>
+ <p>Each optimizer turns a gradient G into an update U. Gradient descent uses G's singular values as they are. Idealized Muon, the exact orthogonalization that theory analyzes, sets them all to 1. In between, we can raise them to a power p:</p>
+ <div class="eq m">σ<sub>i</sub>(U) ∝ σ<sub>i</sub>(G)<sup>p</sup></div>
+ <p>So p = 1 is gradient descent and p = 0 is exact orthogonalization. For each real optimizer we fitted p by regressing the log singular values of its update on those of the gradient (10 checkpoints from 2k to 40k steps, 16 batches each). A second fit measures the gain along the gradient's own singular directions; it gives a similar picture.</p>
+ <figure>
+  <p class="fhead">Real Muon sits next to AdamW, far from exact orthogonalization</p>
+  <p class="fsub">Fitted spectral exponent p for each update rule; 0 = all singular values equal, 1 = raw gradient</p>
+  <div class="seg" role="group" aria-label="Which fit to emphasize"><button class="btn" id="fit-sv" aria-pressed="true">Singular-value fit (± 1 sd)</button><button class="btn" id="fit-mode" aria-pressed="false">Gain along gradient directions</button></div>
+  <div class="fig" data-chart="peff" style="--h:330px"><svg role="img" aria-label="Spectral exponent for each update rule"></svg></div>
+  <figcaption><span><b>Figure 5.1.</b> Anchor setting, 10 checkpoints across 2 seeds. The p = 0, 0.5 and 1 rows are exact by construction. Right column: stable rank of the update itself.</span><button class="btn" data-zoom>View larger</button></figcaption>
+ </figure>
+ <ol>
+  <li><strong>Real Muon is not exact orthogonalization.</strong> The standard implementation normalizes G by its Frobenius norm and runs only five Newton–Schulz steps, so singular values below about 1/500 of ‖G‖<sub>F</sub> never reach 1. On our checkpoints it sits at p ≈ 0.32–0.54, with an update stable rank of 138 against 383 for exact orthogonalization.</li>
+  <li><strong>AdamW sits in the same place.</strong> Its p is 0.37–0.69, and early in training the two nearly coincide (at 10k steps, seed 0: Muon 0.496, AdamW 0.465). Both flatten the gradient's spectrum partway, in different bases: Muon along singular directions, AdamW coordinate by coordinate. That is why Muon's updates are much higher-rank (138 vs 3.0), and its weights 1.5–3.8× higher-rank, while the two follow the same functional path.</li>
+ </ol>
+ <details class="nums"><summary>Show the numbers</summary>
+  <div class="scroll"><table>
+   <thead><tr><th>Update rule</th><th class="n">p, singular-value fit</th><th class="n">p, gain fit</th><th class="n">Update stable rank</th><th class="n">Cosine with gradient</th></tr></thead>
+   <tbody>
+    <tr><td>Raw gradient (p = 1)</td><td class="n">1.000</td><td class="n">1.000</td><td class="n">1.7</td><td class="n">1.000</td></tr>
+    <tr><td>Reference, p = 0.5</td><td class="n">0.500</td><td class="n">0.500</td><td class="n">5.9</td><td class="n">0.802</td></tr>
+    <tr class="hl"><td>AdamW</td><td class="n">0.553 ± 0.105</td><td class="n">0.704 ± 0.081</td><td class="n">3.0</td><td class="n">0.579</td></tr>
+    <tr class="hl"><td>Muon (5 Newton–Schulz steps, bf16)</td><td class="n">0.409 ± 0.078</td><td class="n">0.340 ± 0.152</td><td class="n">137.7</td><td class="n">0.284</td></tr>
+    <tr><td>SignGD</td><td class="n">0.341 ± 0.070</td><td class="n">0.675 ± 0.081</td><td class="n">5.1</td><td class="n">0.431</td></tr>
+    <tr><td>Exact orthogonalization (p = 0)</td><td class="n">0.000</td><td class="n">0.000</td><td class="n">383.1</td><td class="n">0.226</td></tr>
+   </tbody></table></div>
+ </details>
+
+ <h3><span class="n">5.2</span>First look at the extremes (in progress)</h3>
+ <p>If real Muon and AdamW agree because they share a middle value of p, differences should appear when we move to the ends of the axis. We are testing this in the stress setting, without warm-up, with 2 seeds and a pre-registered analysis plan. The exact-orthogonalization runs (p = 0) and the p = 0.5 runs have reached the first comparison points; the p = 1 runs have not yet.</p>
+ <p>Separation already shows. At L<sub>main</sub> = 0.02136, the p = 0 runs memorize more (M = 2.66) than the p = 0.5 runs (M = 1.82). At L<sub>main</sub> = 0.02080 the numbers are 8.77 and 7.00, the latter from one seed so far.</p>
+ <div class="callout"><b class="lbl">Still running</b><p>The p = 1 runs, Muon and AdamW in the same setting, replications with warm-up, a learning-rate sweep, and a momentum-SGD baseline. When they finish, every optimizer goes on one p axis, and we will test whether moving away from the middle is where functional differences begin.</p></div>
+ <div class="callout take"><b class="lbl">Takeaway</b><p>Real Muon only partly flattens the gradient spectrum. On that axis it sits beside AdamW, which is why the two learn the same function despite different geometry. The functional differences theory predicts appear toward the ends of the axis.</p></div>
+</section>
+
+<section id="s6" aria-labelledby="h6">
+ <span class="secno">Section 6</span>
+ <h2 class="sec" id="h6">Takeaways</h2>
+ <ol class="lead-list">
+  <li><strong>For DiT practitioners.</strong> Moving from a well-tuned AdamW to Muon, expect training to run about 1.8–2.8× faster (more early, less later), with the same generalization and memorization behavior at equal quality. That holds if AdamW is tuned fairly, the non-matrix parameters use matched settings, and warm-up is handled with care. Do not expect Muon to fix, or worsen, memorization of rare data.</li>
+  <li><strong>If you compress models.</strong> Muon stores the same denoiser in 2–3× more load-bearing directions. If you rely on LoRA, SVD compression or low-rank pruning, Muon checkpoints will be much harder to compress than AdamW checkpoints of the same quality.</li>
+  <li><strong>For optimizer theorists.</strong> Comparing Muon with SGD in toy models mixes two different gaps: moving from SGD (p = 1) into the partial-flattening regime (p ≈ 0.3–0.6, where both AdamW and real Muon sit), and moving from five Newton–Schulz steps to exact orthogonalization (p = 0). Real DiTs live between AdamW and real Muon, where the weights differ and the function does not.</li>
+ </ol>
+</section>
+
+<section id="methods" aria-labelledby="hm">
+ <h2 class="sec small" id="hm">Methods and run index</h2>
+ <p><strong>Losses.</strong> Noise levels are split into six bands by log-SNR, from band 1 (most noise) to band 6 (least). L<sub>main</sub> is the x<sub>0</sub>-prediction MSE of raw (non-EMA) weights averaged over bands 2–6; L<sub>tail</sub> averages bands 3–5. In Section 3.3, "high", "mid" and "low" noise are bands 1, 4 and 6. Copy rate is the share of generated tail samples that are near-copies of a training digit. FID is computed on 20k samples. Training runs in fp32 with TF32.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>In this post</th><th>Run or probe ID</th></tr></thead>
+  <tbody>
+   <tr><td>Anchor setting, 4 seed pairs, all rules applied</td><td><code>P1b</code> (with <code>P1a</code> in §2.4); <code>m1_svhn</code>, <code>tail_seed=0</code>, <code>sub_lr=1e-3</code>, <code>beta2=0.95</code></td></tr>
+   <tr><td>§2.1 FID tuning</td><td><code>E0ab</code></td></tr>
+   <tr><td>§2.2 grid with and without warm-up</td><td><code>E1</code> (<code>warmup=2000</code>), <code>E1w0</code>; less-orthogonal sweep <code>svd_pdial</code></td></tr>
+   <tr><td>§2.3 noise-level probe</td><td><code>probe_snr_weighting.py</code></td></tr>
+   <tr><td>§2.4 threshold sweep and clock fit</td><td>Block Z audit</td></tr>
+   <tr><td>§2.5 weight decay</td><td><code>E0c</code> (<code>wd_eff</code> 0, 1e-5, 4e-5, 1e-4)</td></tr>
+   <tr><td>§3.3, §3.4, §3.5</td><td><code>T0-7</code>, <code>T0-10</code>, <code>T0-5</code> / <code>T0-9</code></td></tr>
+   <tr><td>§4.1, §4.2</td><td><code>T0-1</code>, <code>T0-8</code></td></tr>
+   <tr><td>§5.1, §5.2</td><td><code>T0-6</code>; <code>G3′</code> (<code>wu0_p0</code>, <code>wu0_p0.5</code>, <code>wu0_p1</code>, <code>pdial_fro</code>), with <code>G1′</code>, <code>G4</code> and conditional <code>G2′</code> to follow</td></tr>
+  </tbody></table></div>
+ <ul>
+  <li><strong>Code and configs:</strong> <code>muon_dit/</code> (<code>model.py</code>, <code>optim.py</code>, <code>param.py</code>, <code>train.py</code>)</li>
+  <li><strong>Weight, head and clock re-analysis:</strong> <code>scripts/analyze_blog_tier0.py</code> → <code>runs_diag/blog_tier0_summary.json</code></li>
+  <li><strong>GPU probes:</strong> <code>scripts/probe_blog_p0.py</code> → <code>runs_diag/blog_p0_probes.json</code></li>
+  <li><strong>Pre-registration and active suite:</strong> <code>runs_diag/blog_prereg_2026-12-02.md</code>, <code>scripts/make_blog_suite.py</code></li>
+ </ul>
+ <div class="callout"><b class="lbl">Scope</b><p>One model size (DiT-S/2, 16M parameters, 32×32 pixels, unconditional), one data pair (CIFAR-10 animals and SVHN digits), and main and tail sets from different domains rather than compositional generalization. The runs still in progress will be added to Figure 5.1 when they finish.</p></div>
+</section>
+
+<section id="sources" aria-labelledby="hs">
+ <h2 class="sec small" id="hs">Sources</h2>
+ <ol class="refs">
+  <li id="ref-1">Jordan, K., Jin, Y., Boza, V., You, J., Cesista, F., Newhouse, L., &amp; Bernstein, J. (2024). Muon: An optimizer for hidden layers in neural networks. Blog post. <a href="https://kellerjordan.github.io/posts/muon/">kellerjordan.github.io/posts/muon</a> <a class="back" href="#c1" aria-label="Back to citation 1">↩</a></li>
+  <li id="ref-2">Vasudeva, B., Deora, P., Zhao, Y., Sharan, V., &amp; Thrampoulidis, C. (2026). How Muon's spectral design benefits generalization: A study on imbalanced data. <em>ICLR</em>. <a href="https://arxiv.org/abs/2510.22980">arXiv:2510.22980</a> <a class="back" href="#c2" aria-label="Back to citation 2">↩</a></li>
+  <li id="ref-3">Wang, S., Zhang, F., Li, J., Du, C., Du, C., Pang, T., Yang, Z., Hong, M., &amp; Tan, V. Y. F. (2026). Muon outperforms Adam in tail-end associative memory learning. <em>ICLR</em>. <a href="https://arxiv.org/abs/2509.26030">arXiv:2509.26030</a> <a class="back" href="#c3" aria-label="Back to citation 3">↩</a></li>
+  <li id="ref-4">Dragutinović, S., Zhang, Y., &amp; Ranganath, R. (2026). To use or not to use Muon: How simplicity bias in optimizers matters. <em>arXiv preprint</em>. <a href="https://arxiv.org/abs/2603.00742">arXiv:2603.00742v2</a> <a class="back" href="#c4" aria-label="Back to citation 4">↩</a></li>
+  <li id="ref-5">Liu, Y., Wang, J., &amp; Zhang, T. (2026). Optimizer-model consistency: Full finetuning with the same optimizer as pretraining forgets less. <em>arXiv preprint</em>. <a href="https://arxiv.org/abs/2605.06654">arXiv:2605.06654</a> <a class="back" href="#c5" aria-label="Back to citation 5">↩</a></li>
+  <li id="ref-6">Peebles, W., &amp; Xie, S. (2023). Scalable diffusion models with transformers. <em>ICCV</em>. <a href="https://arxiv.org/abs/2212.09748">arXiv:2212.09748</a> <a class="back" href="#c6" aria-label="Back to citation 6">↩</a></li>
+  <li id="ref-7">Bonnaire, T., Urfin, R., Biroli, G., &amp; Mézard, M. (2025). Why diffusion models don't memorize: The role of implicit dynamical regularization in training. <em>NeurIPS</em>. <a href="https://arxiv.org/abs/2505.17638">arXiv:2505.17638</a> <a class="back" href="#c7" aria-label="Back to citation 7">↩</a></li>
+  <li id="ref-8">Kadkhodaie, Z., Guth, F., Simoncelli, E. P., &amp; Mallat, S. (2024). Generalization in diffusion models arises from geometry-adaptive harmonic representations. <em>ICLR</em>. <a href="https://arxiv.org/abs/2310.02557">arXiv:2310.02557</a> <a class="back" href="#c8" aria-label="Back to citation 8">↩</a></li>
+  <li id="ref-9">Karras, T., Aittala, M., Aila, T., &amp; Laine, S. (2022). Elucidating the design space of diffusion-based generative models. <em>NeurIPS</em>. <a href="https://arxiv.org/abs/2206.00364">arXiv:2206.00364</a> <a class="back" href="#c9" aria-label="Back to citation 9">↩</a></li>
+  <li id="ref-10">Krizhevsky, A. (2009). <em>Learning multiple layers of features from tiny images</em>. Technical report, University of Toronto. <a class="back" href="#c10" aria-label="Back to citation 10">↩</a></li>
+  <li id="ref-11">Netzer, Y., Wang, T., Coates, A., Bissacco, A., Wu, B., &amp; Ng, A. Y. (2011). Reading digits in natural images with unsupervised feature learning. <em>NIPS Workshop on Deep Learning and Unsupervised Feature Learning</em>. <a class="back" href="#c11" aria-label="Back to citation 11">↩</a></li>
+  <li id="ref-12">Loshchilov, I., &amp; Hutter, F. (2019). Decoupled weight decay regularization. <em>ICLR</em>. <a href="https://arxiv.org/abs/1711.05101">arXiv:1711.05101</a> <a class="back" href="#c12" aria-label="Back to citation 12">↩</a></li>
+  <li id="ref-13">Kornblith, S., Norouzi, M., Lee, H., &amp; Hinton, G. (2019). Similarity of neural network representations revisited. <em>ICML</em>. <a href="https://arxiv.org/abs/1905.00414">arXiv:1905.00414</a> <a class="back" href="#c13" aria-label="Back to citation 13">↩</a></li>
+ </ol>
+</section>
+</article>
+</main>
+
+<footer>
+ <div class="bar"><span>Zhaoting Sun · Research notes · University of Minnesota</span><a href="#article">Back to the top ↑</a></div>
+</footer>
+
+<div id="tip" role="tooltip"></div>
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Enlarged figure"><div class="panel"><div class="top"><div id="lb-head"></div><button class="btn" id="lb-close">Close</button></div><div id="lb-body"></div></div></div>
+
+<script>
+{
+const C={m:'var(--muon)',a:'var(--adam)',l:'var(--adam-lt)',g:'var(--grid)',x:'var(--axis)',q:'var(--quiet)'};
+const fx=(v,d)=>Number(v).toFixed(d);
+const T=(x,y,s,o={})=>`<text x="${x}" y="${y}"${o.a?` text-anchor="${o.a}"`:''}${o.c?` class="${o.c}"`:''}${o.w?` font-weight="${o.w}"`:''}${o.s?` font-size="${o.s}"`:''}>${s}</text>`;
+const tip=s=>` data-tip="${s.replace(/"/g,'&quot;')}"`;
+
+const FID=[{arm:'Old AdamW recipe',sh:'Old AdamW',cfg:'lr 1e-4, β2 0.999',lo:29.8,hi:30.8,c:C.l},{arm:'Tuned AdamW',sh:'AdamW',cfg:'lr 1e-3, β2 0.95',lo:23.3,hi:23.7,c:C.a},{arm:'Tuned Muon',sh:'Muon',cfg:'lr 0.02',lo:21.2,hi:22.0,c:C.m}];
+const mid=r=>(r.lo+r.hi)/2;
+const pct=Math.round((mid(FID[0])-mid(FID[1]))/(mid(FID[0])-mid(FID[2]))*100);
+document.getElementById('fid-sub').textContent=`Tuning removes ${pct}% of the gap between the old AdamW recipe and Muon (seed midpoints)`;
+
+const DIST=[{g:'Main',b:'high noise',sh:'Main hi',aa:0.00641,mm:0.00925,ams:0.00560,amd:0.00769},{g:'Main',b:'mid noise',sh:'Main mid',aa:0.00033,mm:0.00034,ams:0.00035,amd:0.00034},{g:'Main',b:'low noise',sh:'Main lo',aa:0.00002,mm:0.00002,ams:0.00002,amd:0.00002},{g:'Tail held-out',b:'high noise',sh:'Tail hi',aa:0.00696,mm:0.00992,ams:0.00514,amd:0.00840},{g:'Tail held-out',b:'mid noise',sh:'Tail mid',aa:0.00104,mm:0.00107,ams:0.00110,amd:0.00108},{g:'Tail training',b:'high noise',sh:'Train hi',aa:0.00685,mm:0.00903,ams:0.00502,amd:0.00795},{g:'Tail training',b:'mid noise',sh:'Train mid',aa:0.00092,mm:0.00096,ams:0.00098,amd:0.00095}];
+const RANK=[{k:'qkv',a:22.0,m:84.1},{k:'fc1',a:30.2,m:83.8},{k:'fc2',a:44.5,m:90.6},{k:'proj',a:48.1,m:70.3},{k:'All',a:36.2,m:82.2,all:1}];
+const PEFF=[{r:'Exact orthogonalization (p = 0)',sh:'Exact',p:0,sd:0,pm:0,sr:383.1},{r:'SignGD',sh:'SignGD',p:0.341,sd:0.070,pm:0.675,sr:5.1},{r:'Muon (5 NS steps)',sh:'Muon',p:0.409,sd:0.078,pm:0.340,sr:137.7,hl:1},{r:'Reference, p = 0.5',sh:'p = 0.5',p:0.5,sd:0,pm:0.5,sr:5.9},{r:'AdamW',sh:'AdamW',p:0.553,sd:0.105,pm:0.704,sr:3.0,hl:1},{r:'Raw gradient (p = 1)',sh:'GD',p:1,sd:0,pm:1,sr:1.7}];
+let fit='sv';
+const CELL={anchor:{g:3.4,m:4.7,R:20},stress:{g:3.1,m:3.5,R:2.5}};let cell='anchor';
+
+const axis=(X,ticks,y0,y1,fmt)=>ticks.map(t=>`<line x1="${X(t)}" x2="${X(t)}" y1="${y0}" y2="${y1}" stroke="${C.g}"/>`+T(X(t),y1+18,fmt(t),{a:'middle',c:'q',s:12})).join('');
+
+const charts={
+window(W,H){
+  const n=W<520,x0=n?28:40,x1=W-10,yT=34,yA=H-34,lo=2,hi=5,X=u=>x0+(u-lo)/(hi-lo)*(x1-x0),Y=v=>yA-v/1.05*(yA-yT);
+  const c=CELL[cell],g0=c.g-0.6,sg=z=>1/(1+Math.exp(-z));
+  const te=u=>0.12+0.88*sg(-(u-g0)*6)+0.32*sg((u-c.m-0.3)*5),tr=u=>0.12+0.88*sg(-(u-g0)*6)-0.10*sg((u-c.m-0.15)*5);
+  const pts=f=>{let d='';for(let i=0;i<=120;i++){const u=lo+(hi-lo)*i/120;d+=(i?'L':'M')+X(u).toFixed(1)+' '+Y(f(u)).toFixed(1)}return d};
+  let s=`<rect x="${X(c.g)}" y="${yT}" width="${X(c.m)-X(c.g)}" height="${yA-yT}" fill="var(--muon-soft)"/>`;
+  s+=`<line x1="${x0}" x2="${x1}" y1="${yA}" y2="${yA}" stroke="${C.x}"/><line x1="${x0}" x2="${x0}" y1="${yT}" y2="${yA}" stroke="${C.x}"/>`;
+  s+=`<path d="${pts(tr)}" fill="none" stroke="${C.a}" stroke-width="2.5" stroke-dasharray="6 5"/><path d="${pts(te)}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+  [[c.g,'τ<tspan baseline-shift="sub" font-size="10">gen</tspan>'],[c.m,'τ<tspan baseline-shift="sub" font-size="10">mem</tspan>']].forEach(([u,l])=>{s+=`<line x1="${X(u)}" x2="${X(u)}" y1="${yT-6}" y2="${yA}" stroke="var(--muon)" stroke-width="1.5"/>`+T(X(u),yT-10,l,{a:'middle',w:600})});
+  const wmid=(X(c.g)+X(c.m))/2,ww=X(c.m)-X(c.g);
+  s+=T(wmid,yT+18,ww>(n?110:150)?'generalization window':(ww>40?'window':''),{a:'middle',s:12,w:600});
+  s+=T(X(4.85),Y(te(4.85))-12,'tail test',{a:'end',s:12.5,w:600})+T(X(4.85),Y(tr(4.85))+20,'tail train',{a:'end',c:'q',s:12.5});
+  s+=T(x0,yT-10,'tail loss',{c:'q',s:12});
+  return s+T(x0,H-8,'training steps (log scale) →',{c:'q',s:12});
+ },
+ fid(W,H){
+  const n=W<520,L=n?96:200,x0=L,x1=W-(n?70:90),X=v=>x0+(v-20)/12*(x1-x0),yA=H-34,Y=i=>30+i*((yA-40)/3)+20;
+  const ticks=n?[20,24,28,32]:[20,22,24,26,28,30,32];
+  let s=axis(X,ticks,10,yA,t=>t)+`<line x1="${x0}" x2="${x1}" y1="${yA}" y2="${yA}" stroke="${C.x}"/>`;
+  const mu=FID[2];s+=`<line x1="${X(mid(mu))}" x2="${X(mid(mu))}" y1="14" y2="${yA}" stroke="${C.m}" stroke-dasharray="4 4" opacity=".6"/>`+T(X(mid(mu)),10,`Muon ${fx(mid(mu),1)}`,{a:'middle',c:'q',s:12});
+  FID.forEach((r,i)=>{const y=Y(i);
+   s+=T(0,y-2,n?r.sh:r.arm,{w:600})+T(0,y+15,n?'':r.cfg,{c:'q',s:12});
+   s+=`<g${tip(`${r.arm} (${r.cfg}): FID ${r.lo}–${r.hi} over 2 seeds, midpoint ${fx(mid(r),1)}`)}><line x1="${X(r.lo)}" x2="${X(r.hi)}" y1="${y}" y2="${y}" stroke="${r.c}" stroke-width="5" stroke-linecap="round"/><circle cx="${X(mid(r))}" cy="${y}" r="7" fill="${r.c}"/><rect x="${X(r.lo)-10}" y="${y-14}" width="${X(r.hi)-X(r.lo)+20}" height="28" fill="transparent"/></g>`;
+   s+=T(X(r.hi)+14,y+4,`${fx(r.lo,1)}–${fx(r.hi,1)}`,{s:12.5});});
+  return s+T(x1,H-2,'EMA FID-20k, lower is better',{a:'end',c:'q',s:12});
+ },
+ dist(W,H){
+  const n=W<520,L=n?92:190,x0=L,x1=W-10,X=v=>x0+(v-0.6)/1.0*(x1-x0),yA=H-40;
+  const gap=12,step=(yA-40-gap*2)/7,Y=i=>40+step*(i+0.5)+(i>2?gap:0)+(i>4?gap:0);
+  const ticks=n?[0.6,1.0,1.4]:[0.6,0.8,1.0,1.2,1.4,1.6];
+  let s=axis(X,ticks,26,yA,t=>fx(t,1))+`<line x1="${x0}" x2="${x1}" y1="${yA}" y2="${yA}" stroke="${C.x}"/>`;
+  s+=`<line x1="${X(1)}" x2="${X(1)}" y1="20" y2="${yA}" stroke="${C.x}" stroke-dasharray="4 4"/>`+T(X(1),14,'AdamW pair = 1',{a:'middle',c:'q',s:12});
+  DIST.forEach((r,i)=>{const y=Y(i),b=r.mm/r.aa,lo=Math.min(1,b),hi=Math.max(1,b);
+   s+=T(0,y+4,n?r.sh:`${r.g} · ${r.b}`,{s:n?12:13});
+   s+=`<g${tip(`${r.g}, ${r.b}: AdamW pair ${r.aa}, Muon pair ${r.mm}, AdamW vs Muon same seed ${r.ams} (${fx(r.ams/r.aa,2)}×), different seeds ${r.amd} (${fx(r.amd/r.aa,2)}×)`)}><rect x="${X(lo)-2}" y="${y-8}" width="${Math.max(X(hi)-X(lo),3)+4}" height="16" rx="4" fill="${C.l}" opacity=".7"/><circle cx="${X(r.amd/r.aa)}" cy="${y}" r="5.5" fill="var(--bg)" stroke="${C.m}" stroke-width="2"/><circle cx="${X(r.ams/r.aa)}" cy="${y}" r="6" fill="${C.m}"/><rect x="${x0}" y="${y-step/2}" width="${x1-x0}" height="${step}" fill="transparent"/></g>`;});
+  return s+T(x1,H-2,'output difference, relative to the AdamW pair',{a:'end',c:'q',s:12});
+ },
+ rank(W,H){
+  const n=W<520,L=n?70:110,R=n?44:90,x0=L,x1=W-R,X=v=>x0+v/100*(x1-x0),yA=H-34,step=(yA-46)/5,Y=i=>36+step*(i+0.5)+(i>3?10:0);
+  let s=axis(X,n?[0,50,100]:[0,25,50,75,100],22,yA,t=>t)+`<line x1="${x0}" x2="${x1}" y1="${yA}" y2="${yA}" stroke="${C.x}"/>`;
+  s+=T(W,14,n?'M/A':'Muon / AdamW',{a:'end',c:'q',s:12});
+  s+=`<circle cx="${x0+6}" cy="10" r="6" fill="${C.a}"/>`+T(x0+18,14,'AdamW',{s:12})+`<circle cx="${x0+88}" cy="10" r="6" fill="${C.m}"/>`+T(x0+100,14,'Muon',{s:12});
+  RANK.forEach((r,i)=>{const y=Y(i);
+   s+=T(0,y+4,r.k,{w:r.all?600:400});
+   s+=`<g${tip(`${r.k}: AdamW ${r.a}, Muon ${r.m} (${fx(r.m/r.a,1)}×)`)}><line x1="${X(r.a)}" x2="${X(r.m)}" y1="${y}" y2="${y}" stroke="${C.l}" stroke-width="3"/><circle cx="${X(r.a)}" cy="${y}" r="7" fill="${C.a}"/><circle cx="${X(r.m)}" cy="${y}" r="7" fill="${C.m}"/><rect x="${x0}" y="${y-step/2}" width="${x1-x0}" height="${step}" fill="transparent"/></g>`;
+   if(!n){s+=T(X(r.a)-12,y+4,fx(r.a,1),{a:'end',c:'q',s:12})+T(X(r.m)+12,y+4,fx(r.m,1),{s:12});}
+   s+=T(W,y+4,`${fx(r.m/r.a,1)}×`,{a:'end',w:600});});
+  return s+T(x1,H-2,'stable rank of ΔW',{a:'end',c:'q',s:12});
+ },
+ peff(W,H){
+  const n=W<520,L=n?84:190,R=n?46:90,x0=L+8,x1=W-R-12,X=p=>x0+p*(x1-x0),yA=H-46,step=(yA-30)/6,Y=i=>30+step*(i+0.5);
+  let s=axis(X,n?[0,0.5,1]:[0,0.25,0.5,0.75,1],18,yA,t=>t)+`<line x1="${x0}" x2="${x1}" y1="${yA}" y2="${yA}" stroke="${C.x}"/>`;
+  s+=T(W,12,n?'sr':'update sr',{a:'end',c:'q',s:12});
+  s+=T(X(0),H-6,'exact orthogonalization',{a:'start',c:'q',s:12})+T(X(1),H-6,'raw gradient',{a:'end',c:'q',s:12});
+  const so=fit==='sv'?1:.28,mo=fit==='mode'?1:.28;
+  PEFF.forEach((r,i)=>{const y=Y(i),c=r.hl?C.m:C.a;
+   s+=T(0,y+4,n?r.sh:r.r,{w:r.hl?600:400,s:n?12:13});
+   s+=`<g${tip(`${r.r}: p = ${r.p}${r.sd?` ± ${r.sd}`:''} (singular-value fit), ${r.pm} (gain fit), update stable rank ${r.sr}`)}>`;
+   s+=`<g opacity="${so}">${r.sd?`<line x1="${X(Math.max(0,r.p-r.sd))}" x2="${X(r.p+r.sd)}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="2.5"/>`:''}<circle cx="${X(r.p)}" cy="${y}" r="7" fill="${c}"/></g>`;
+   s+=`<path opacity="${mo}" d="M${X(r.pm)} ${y-8}l8 8l-8 8l-8 -8z" fill="${fit==='mode'?c:'none'}" stroke="${c}" stroke-width="2"/>`;
+   s+=`<rect x="${x0-10}" y="${y-step/2}" width="${x1-x0+20}" height="${step}" fill="transparent"/></g>`;
+   s+=T(W,y+4,fx(r.sr,1),{a:'end',w:r.hl?600:400});});
+  return s;
+ }
+};
+
+const mount=el=>{const s=el.querySelector('svg'),k=el.dataset.chart;const draw=()=>{const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML=charts[k](W,H);};const ro=new ResizeObserver(draw);ro.observe(s);el._draw=draw;draw();};
+document.querySelectorAll('.fig[data-chart]').forEach(mount);
+
+/* Figure 1.2: HTML rows */
+const WD=[{wd:'0',copy:2.37,tetr:1.43,step:24395},{wd:'1e-5',copy:1.53,tetr:1.34,step:23346},{wd:'4e-5',copy:0.47,tetr:1.47,step:28802},{wd:'1e-4',copy:0.04,tetr:1.43,step:37115}];
+document.getElementById('wdfig').innerHTML=`<div class="hrow hd"><span>Weight decay</span><span>Copy rate<small>at 100k steps</small></span><span>M<small>at equal L<sub>main</sub></small></span><span>Steps<small>to reach that loss</small></span></div>`+WD.map(r=>`<div class="hrow" style="padding:8px 0;border-bottom:1px solid var(--grid)"><span><code>${r.wd}</code></span>
+<div class="cellb"${tip(`Weight decay ${r.wd}: ${r.copy}% of tail samples copy a training digit at 100k steps`)}><div class="track"><i style="width:${Math.max(r.copy/2.5*100,1.5)}%;background:var(--adam)"></i></div><span class="v">${r.copy}%</span></div>
+<div class="cellb"${tip(`Weight decay ${r.wd}: M = ${r.tetr} at L_main = 0.0198 (track spans 1.0–1.6)`)}><div class="dottrack"><i style="left:${(r.tetr-1)/0.6*100}%"></i></div><span class="v">${fx(r.tetr,2)}</span></div>
+<div class="cellb"${tip(`Weight decay ${r.wd}: ${r.step.toLocaleString('en-US')} steps to reach L_main = 0.0198`)}><div class="track"><i style="width:${r.step/40000*100}%;background:var(--muon)"></i></div><span class="v">${fx(r.step/1000,1)}k</span></div></div>`).join('');
+
+/* Figure 3.2: HTML paired bars */
+const B={a:0.02105,m:0.02100};
+const TR=[{k:'Keep top 64',a:0.03255,m:0.08536},{k:'Keep top 128',a:0.02301,m:0.04892},{k:'Keep 85% of energy',a:0.02433,m:0.03226},{k:'Keep 70% of energy',a:0.03739,m:0.05198},{k:'Rotate the tail (70% energy)',a:0.05720,m:0.07150},{k:'Drop top 8',a:0.07281,m:0.04027}];
+const pc=(v,b)=>(v/b-1)*100;
+document.getElementById('truncfig').innerHTML=TR.map(r=>{const pa=pc(r.a,B.a),pm=pc(r.m,B.m);return `<div class="trow"><span>${r.k}</span><div class="bars">
+<div${tip(`${r.k}, AdamW: L_main ${r.a} (+${Math.round(pa)}%)`)}><i style="width:${pa/320*82}%;background:var(--adam)"></i><span>+${Math.round(pa)}%</span></div>
+<div${tip(`${r.k}, Muon: L_main ${r.m} (+${Math.round(pm)}%)`)}><i style="width:${pm/320*82}%;background:var(--muon)"></i><span>+${Math.round(pm)}%</span></div></div></div>`}).join('');
+
+/* window cell toggle */
+const ca=document.getElementById('cell-anchor'),cs=document.getElementById('cell-stress'),wsub=document.getElementById('win-sub');
+const setCell=k=>{cell=k;ca.setAttribute('aria-pressed',k==='anchor');cs.setAttribute('aria-pressed',k==='stress');wsub.textContent=k==='anchor'?'Anchor setting (π = 0.12, N = 512): a wide window between learning the tail and copying it':'Stress setting (π = 0.48, N = 128): each digit is seen 16× as often, and the window nearly closes';document.querySelectorAll('.fig[data-chart=window]').forEach(e=>e._draw&&e._draw());};
+ca.addEventListener('click',()=>setCell('anchor'));cs.addEventListener('click',()=>setCell('stress'));setCell('anchor');
+
+/* p_eff toggle */
+const fb=document.getElementById('fit-sv'),fm=document.getElementById('fit-mode');
+const setFit=f=>{fit=f;fb.setAttribute('aria-pressed',f==='sv');fm.setAttribute('aria-pressed',f==='mode');document.querySelectorAll('.fig[data-chart=peff]').forEach(e=>e._draw&&e._draw());};
+fb.addEventListener('click',()=>setFit('sv'));fm.addEventListener('click',()=>setFit('mode'));
+
+/* tooltip */
+const tp=document.getElementById('tip');
+document.addEventListener('pointermove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tp.style.opacity=0;return;}tp.textContent=t.getAttribute('data-tip');const w=tp.offsetWidth,h=tp.offsetHeight;let x=e.clientX+14,y=e.clientY+14;if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-14;tp.style.left=x+'px';tp.style.top=y+'px';tp.style.opacity=1;});
+
+/* lightbox */
+const lb=document.getElementById('lb'),lbb=document.getElementById('lb-body'),lbh=document.getElementById('lb-head');let lastBtn=null;
+const close=()=>{lb.classList.remove('open');lbb.innerHTML='';lastBtn&&lastBtn.focus();};
+document.querySelectorAll('[data-zoom]').forEach(b=>b.addEventListener('click',()=>{lastBtn=b;const f=b.closest('figure');lbh.innerHTML='';lbh.append(f.querySelector('.fhead').cloneNode(true),f.querySelector('.fsub').cloneNode(true));lbb.innerHTML='';
+ [...f.children].forEach(c=>{if(c.matches(".fhead,.fsub,figcaption,.seg"))return;const k=c.cloneNode(true);k.removeAttribute('id');lbb.append(k);if(k.matches('.fig[data-chart]')){k.style.setProperty('--h',Math.min(innerHeight*0.62,640)+'px');}});
+ const cap=f.querySelector('figcaption span').cloneNode(true);const p=document.createElement('p');p.className='sans';p.style.cssText='font-size:13.5px;color:var(--quiet);margin:12px 0 0';p.append(cap);lbb.append(p);
+ lb.classList.add('open');lbb.querySelectorAll('.fig[data-chart]').forEach(mount);document.getElementById('lb-close').focus();}));
+document.getElementById('lb-close').addEventListener('click',close);
+lb.addEventListener('click',e=>{if(e.target===lb)close();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&lb.classList.contains('open'))close();});
+
+/* active section in nav */
+const links=[...document.querySelectorAll('.secnav a')];
+const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+en.target.id));}});},{rootMargin:'-40% 0px -55% 0px'});
+['s0','s1','s2','s3','s4','s5','sources'].forEach(id=>{const el=document.getElementById(id);el&&io.observe(el);});
+}
+</script>
+</body>
+</html>

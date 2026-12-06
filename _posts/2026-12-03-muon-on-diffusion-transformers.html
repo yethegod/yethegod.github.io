@@ -147,6 +147,10 @@ tr.hl td{background:var(--muon-soft)}
 .refs{font-size:15px;line-height:1.55;padding-left:1.6em}
 .refs li{margin-bottom:10px}
 .refs a.back{text-decoration:none;color:var(--muon);margin-left:4px}
+.cite-plain{font-size:15px;line-height:1.55;overflow-wrap:anywhere}
+.bib-wrap{position:relative}
+.bib{font:13.5px/1.6 "JetBrains Mono",ui-monospace,monospace;background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:14px 16px;margin:0;overflow-x:auto;white-space:pre}
+.bib-copy{position:absolute;top:8px;right:8px}
 footer{border-top:1px solid var(--rule);margin-top:56px;padding:24px max(16px,4vw) 48px;font-size:14px;color:var(--quiet)}
 footer .bar{padding:0}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font:13px/1.4 "Instrument Sans",sans-serif;padding:6px 9px;border-radius:6px;max-width:280px;opacity:0;transition:opacity .12s;z-index:40}
@@ -195,7 +199,7 @@ details.nums>p{font-size:16px}
  <div class="bar">
   <nav class="crumb" aria-label="Breadcrumb"><a href="/">Zhaoting Sun</a> / <a href="/blog/">Blog</a> / <b>Research notes</b></nav>
   <nav class="secnav" aria-label="Sections">
-   <a href="#s0">0 · Background</a><a href="#s1">1 · Setup</a><a href="#s2">2 · Mirages</a><a href="#s3">3 · Function</a><a href="#s4">4 · Weights</a><a href="#s5">5 · Spectrum</a><a href="#s6">6 · Takeaways</a><a href="#sources">Sources</a>
+   <a href="#s0">0 · Background</a><a href="#s1">1 · Setup</a><a href="#s2">2 · Mirages</a><a href="#s3">3 · Function</a><a href="#s4">4 · Weights</a><a href="#s5">5 · Spectrum</a><a href="#s6">6 · Takeaways</a><a href="#sources">Sources</a><a href="#cite">Cite</a>
   </nav>
  </div>
 </header>
@@ -285,6 +289,7 @@ details.nums>p{font-size:16px}
    <li><a href="#s5"><b>5 ·</b><span>Why both: the spectral exponent</span></a></li>
    <li><a href="#s6"><b>6 ·</b><span>Takeaways</span></a></li>
    <li><a href="#methods"><b>· </b><span>Methods and run index</span></a></li>
+   <li><a href="#cite"><b>· </b><span>Citation</span></a></li>
   </ol>
  </nav>
 </section>
@@ -615,6 +620,24 @@ details.nums>p{font-size:16px}
   <li id="ref-13">Kornblith, S., Norouzi, M., Lee, H., &amp; Hinton, G. (2019). Similarity of neural network representations revisited. <em>ICML</em>. <a href="https://arxiv.org/abs/1905.00414">arXiv:1905.00414</a> <a class="back" href="#c13" aria-label="Back to citation 13">↩</a></li>
  </ol>
 </section>
+
+<section id="cite" aria-labelledby="hc">
+ <h2 class="sec small" id="hc">Citation</h2>
+ <p>If you find this post useful, please cite it as:</p>
+ <p class="sans cite-plain">Sun, Zhaoting. (Dec 2026). Does the implicit bias of Muon change how Diffusion Transformers learn? <em>Zhaoting Sun's blog</em>. https://yethegod.github.io/blog/2026/12/muon-on-diffusion-transformers/</p>
+ <p>Or in BibTeX:</p>
+ <div class="bib-wrap">
+  <button class="btn bib-copy" type="button" data-copy="bib">Copy</button>
+<pre class="bib" id="bib">@misc{sun2026muondit,
+  author       = {Sun, Zhaoting},
+  title        = {Does the Implicit Bias of {Muon} Change How Diffusion Transformers Learn?},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Blog post},
+  url          = {https://yethegod.github.io/blog/2026/12/muon-on-diffusion-transformers/}
+}</pre>
+ </div>
+</section>
 </article>
 </main>
 
@@ -623,6 +646,14 @@ details.nums>p{font-size:16px}
 </footer>
 
 <div id="tip" role="tooltip"></div>
+<script>
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{
+ const t=document.getElementById(b.dataset.copy).textContent;
+ try{await navigator.clipboard.writeText(t);b.textContent='Copied';}
+ catch(e){const r=document.createRange();r.selectNodeContents(document.getElementById(b.dataset.copy));const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Press ⌘C';}
+ setTimeout(()=>b.textContent='Copy',1600);
+}));
+</script>
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Enlarged figure"><div class="panel"><div class="top"><div id="lb-head"></div><button class="btn" id="lb-close">Close</button></div><div id="lb-body"></div></div></div>
 
 <script>

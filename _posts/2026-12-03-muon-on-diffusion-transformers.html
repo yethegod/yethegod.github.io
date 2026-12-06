@@ -204,7 +204,7 @@ details.nums>p{font-size:16px}
 <div class="wide hero">
  <h1>Does the implicit bias of Muon change how Diffusion Transformers learn?</h1>
  <p class="dek">A case study on a small pixel-space DiT. Compared fairly, Muon and AdamW learn the same denoiser but store it in very different weights.</p>
- <div class="byline"><span><b>Zhaoting Sun</b> · University of Minnesota</span><span>3 December 2026</span><span>30 min read</span><span class="status">Working draft: the last runs are still in progress</span></div>
+ <div class="byline"><span><b>Zhaoting Sun</b> · University of Minnesota</span><span>3 December 2026</span><span>30 min read</span><span class="status">Working draft</span></div>
 
  <div class="ledger" aria-label="Summary: function space versus weight space">
   <section>
@@ -367,8 +367,8 @@ details.nums>p{font-size:16px}
 
  <h3><span class="n">2.4</span>"Muon widens the generalization window 1.47×"</h3>
  <p><strong>What we saw.</strong> With every rule from Section 1 in place (4–5 seed pairs), Muon reached τ<sub>gen</sub> 2.78× sooner than AdamW [95% CI 2.55–3.05] but τ<sub>mem</sub> only 1.80× sooner (about 27k vs 50k steps). Its window R was therefore 1.47× wider [1.31–1.63]. This looked like the real thing: Muon generalizing on the tail early while delaying memorization.</p>
- <p><strong>What was going on.</strong> The ratio of the two windows is just the ratio of two speed-ups:</p>
- <div class="eq">R<sub>Muon</sub> / R<sub>AdamW</sub> = (Muon's speed-up at τ<sub>gen</sub>) ÷ (Muon's speed-up at τ<sub>mem</sub>)</div>
+ <p><strong>What was going on.</strong> The ratio of the two windows is just the ratio of two speed-ups, each measured as AdamW's step count divided by Muon's at the same milestone:</p>
+ <div class="eq">R<sub>Muon</sub> / R<sub>AdamW</sub> = (τ<sub>gen</sub><sup>AdamW</sup> / τ<sub>gen</sub><sup>Muon</sup>) ÷ (τ<sub>mem</sub><sup>AdamW</sup> / τ<sub>mem</sub><sup>Muon</sup>)<br>= (Muon's speed-up over AdamW at τ<sub>gen</sub>) ÷ (Muon's speed-up over AdamW at τ<sub>mem</sub>)</div>
  <p>If Muon were uniformly faster, the two speed-ups would be equal and the ratio would be 1. A ratio above 1 can mean a real tail effect, or simply that Muon's speed-up shrinks over training: τ<sub>gen</sub> happens early, when Muon is far ahead, and τ<sub>mem</sub> happens late, when it is less so. Three checks separated the two:</p>
  <ol>
   <li><strong>Vary the threshold that defines τ<sub>gen</sub>.</strong> A real effect should not depend on it. Instead the ratio rose and fell: 1.18 at a loose threshold (1.5× the best loss), 1.59–1.68 in the middle (1.2–1.35×), 1.21–1.36 at a strict one (1.03–1.10×). It was tracing Muon's speed-up curve.</li>
